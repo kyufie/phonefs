@@ -1,0 +1,74 @@
+"""Smoke checks for CellularProvider (/net/cellular)."""
+
+from __future__ import annotations
+
+from smoke.core import ProviderSuite, SmokeContext
+
+VALID_NETWORK_TYPES = {
+    "nr",
+    "lte",
+    "hspa",
+    "umts",
+    "edge",
+    "gprs",
+    "cdma",
+    "evdo",
+    "1xrtt",
+    "none",
+    "unknown",
+}
+VALID_DATA_STATES = {"connected", "connecting", "disconnected", "suspended", "disconnecting", "unknown"}
+VALID_SIM_STATES = {
+    "ready",
+    "absent",
+    "pin_required",
+    "puk_required",
+    "network_locked",
+    "not_ready",
+    "perm_disabled",
+    "card_io_error",
+    "card_restricted",
+    "unknown",
+}
+VALID_CALL_STATES = {"idle", "ringing", "offhook", "unknown"}
+
+
+def _check_slot(ctx: SmokeContext, slot: str) -> None:
+    base = f"/net/cellular/{slot}"
+    carrier = ctx.read_node(f"{base}/carrier")
+    ctx.assert_true(bool(carrier), f"{base}/carrier must be non-empty")
+    ctx.assert_enum(ctx.read_node(f"{base}/network_type"), VALID_NETWORK_TYPES, context=f"{base}/network_type")
+    ctx.assert_bool(ctx.read_node(f"{base}/data_enabled"), context=f"{base}/data_enabled")
+    ctx.assert_enum(ctx.read_node(f"{base}/data_state"), VALID_DATA_STATES, context=f"{base}/data_state")
+
+    signal = ctx.read_node(f"{base}/signal_level")
+    if signal != "none":
+        ctx.assert_int(signal, min_val=0, max_val=4, context=f"{base}/signal_level")
+
+    ctx.assert_bool(ctx.read_node(f"{base}/roaming"), context=f"{base}/roaming")
+    ctx.assert_enum(ctx.read_node(f"{base}/sim_state"), VALID_SIM_STATES, context=f"{base}/sim_state")
+    ctx.assert_enum(ctx.read_node(f"{base}/call_state"), VALID_CALL_STATES, context=f"{base}/call_state")
+
+    if slot == "default":
+        ctx.assert_ip_lines(ctx.read_node(f"{base}/ip"), context=f"{base}/ip")
+    ctx.assert_watch_bounded(f"{base}/data_state", duration=0.5)
+
+
+def run(ctx: SmokeContext) -> None:
+    slots: list[str] = []
+
+    def discover() -> None:
+        nonlocal slots
+        slots = [e[:-1] for e in ctx.ls("/net/cellular") if e.endswith("/")]
+        ctx.assert_in("default", slots, "/net/cellular")
+
+    ctx.check("cellular", "discover cellular slots", discover)
+    for slot in slots:
+        ctx.check("cellular", f"slot {slot}", lambda s=slot: _check_slot(ctx, s))
+
+
+SUITE = ProviderSuite(
+    name="cellular",
+    description="CellularProvider (/net/cellular/*)",
+    run=run,
+)

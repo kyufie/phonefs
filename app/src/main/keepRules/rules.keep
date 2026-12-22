@@ -1,0 +1,36 @@
+# Add project specific R8 rules here.
+# AGP will combine all keep rule files in src/main/keepRules to pass to R8
+#
+# For more details, see
+#   https://d.android.com/r/tools/r8/keep-rules
+
+# If your project uses WebView with JS, uncomment the following
+# and specify the fully qualified class name to the JavaScript interface
+# class:
+#-keepclassmembers class fqcn.of.javascript.interface.for.webview {
+#   public *;
+#}
+
+# Prevent R8 from repackaging classes out of their packages when packageScope is used,
+# which can leave package-private superclasses in the original package while moving
+# subclasses to the default package (causing IllegalAccessError at runtime).
+-keeppackagenames androidx.**,kotlin.**,kotlinx.**
+
+# Optional/JVM-only classes referenced by Apache MINA SSHD & SLF4J
+-dontwarn javax.management.**
+-dontwarn org.bouncycastle.**
+-dontwarn org.ietf.jgss.**
+-dontwarn org.slf4j.impl.StaticLoggerBinder
+-dontwarn sun.security.x509.X509Key
+
+# Keep SSHD NIO2, SecurityProviderRegistrars, and EdDSA providers loaded via reflection/ServiceLoader
+-keep class org.apache.sshd.common.io.nio2.Nio2ServiceFactoryFactory { *; }
+-keep class * implements org.apache.sshd.common.util.security.SecurityProviderRegistrar { *; }
+-keep class net.i2p.crypto.eddsa.EdDSASecurityProvider { *; }
+-keep class net.i2p.crypto.eddsa.EdDSAKey { *; }
+-keep class net.i2p.crypto.eddsa.KeyFactory { *; }
+-keep class net.i2p.crypto.eddsa.KeyPairGenerator { *; }
+-keep class net.i2p.crypto.eddsa.EdDSAEngine { *; }
+
+# Prevent R8 from merging SSHD interfaces used with java.lang.reflect.Proxy.newProxyInstance()
+-keep interface org.apache.sshd.**

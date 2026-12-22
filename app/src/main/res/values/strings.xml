@@ -1,0 +1,59 @@
+<resources>
+    <string name="app_name">PhoneFS</string>
+
+    <string name="section_ssh_server">SSH Server</string>
+    <string name="action_start_server">Start</string>
+    <string name="action_stop_server">Stop</string>
+    <string name="action_starting_server">Starting…</string>
+    <string name="action_stopping_server">Stopping…</string>
+    <string name="label_listen_address">Listen address</string>
+    <string name="listen_localhost_compact">Localhost (127.0.0.1)</string>
+    <string name="listen_localhost_title">Localhost only (Recommended)</string>
+    <string name="listen_localhost_subtitle">127.0.0.1 · Local device &amp; adb forward only</string>
+    <string name="listen_all_compact">All (0.0.0.0)</string>
+    <string name="listen_all_title">All network interfaces</string>
+    <string name="listen_all_subtitle">0.0.0.0 · Reachable from Wi-Fi, VPN, or mobile networks</string>
+    <string name="label_port">Port</string>
+
+    <string name="warning_public_all_interfaces">Listening on all interfaces (0.0.0.0). Any device on your Wi-Fi, hotspot, VPN, or mobile network can attempt to connect.</string>
+    <string name="warning_public_specific_ip">Listening on %1$s. Other devices on that network can reach this SSH server.</string>
+    <string name="warning_battery_optimization">Battery optimization is enabled. Android may kill or throttle the SSH server in the background unless exemption is granted.</string>
+
+    <string name="dialog_public_listen_title">Expose SSH server to network?</string>
+    <string name="dialog_public_listen_all_message">Listening on 0.0.0.0 makes the SSH server reachable on every active network interface (Wi-Fi, hotspot, VPN, and mobile data).\n\nOnly devices with an authorized SSH public key can authenticate, but the port will be visible to other devices on the network.</string>
+    <string name="dialog_public_listen_ip_message">Listening on %1$s makes the SSH server reachable to other devices on that network.\n\nMake sure you trust the network and only authorize trusted SSH public keys.</string>
+    <string name="action_confirm_public_listen">Listen publicly</string>
+
+    <string name="section_permissions">Permissions</string>
+    <string name="permission_write_settings">Allow changing system settings from your device</string>
+    <string name="permission_ignore_battery_optimizations">Allow the SSH server to keep running in the background</string>
+    <string name="permission_post_notifications">Allow showing notifications about the SSH server</string>
+    <string name="permission_notification_listener">Allow reading and dismissing notifications on your device</string>
+    <string name="permission_location">Allow reading the name and address of the connected Wi-Fi network</string>
+    <string name="permission_bluetooth_connect">Allow viewing and controlling connected Bluetooth devices</string>
+    <string name="permission_bluetooth_scan">Allow discovering nearby Bluetooth devices</string>
+    <string name="permission_read_phone_state">Allow reading cellular network and phone status</string>
+    <string name="permission_grant">Grant</string>
+    <string name="section_authorized_keys">Authorized Keys</string>
+    <string name="dialog_add_key_title">Add Authorized Key</string>
+    <string name="hint_key_name">Name (optional)</string>
+    <string name="placeholder_key_name">Laptop, Work desktop</string>
+    <string name="hint_public_key">OpenSSH public key</string>
+    <string name="placeholder_public_key">ssh-ed25519 AAAA… user@host</string>
+    <string name="action_add_key">Add Key</string>
+    <string name="action_add">Add</string>
+    <string name="action_paste_key">Paste key</string>
+    <string name="action_remove_key">Remove key</string>
+    <string name="dialog_remove_key_title">Remove authorized key?</string>
+    <string name="dialog_remove_key_message">Clients using this key will no longer be able to connect over SSH.</string>
+    <string name="action_confirm_remove">Remove</string>
+    <string name="action_cancel">Cancel</string>
+    <string name="empty_authorized_keys">No authorized keys configured. Tap Add Key below to allow SSH connections.</string>
+    <string name="msg_key_added">Authorized key added</string>
+    <string name="msg_key_removed">Authorized key removed</string>
+    <string name="msg_invalid_key">Invalid key: %1$s</string>
+    <string name="error_empty_key">Key line is empty</string>
+    <string name="error_duplicate_key">Key already exists</string>
+    <string name="error_duplicate_key_name">Key name already exists</string>
+    <string name="error_invalid_key">Invalid key</string>
+</resources>

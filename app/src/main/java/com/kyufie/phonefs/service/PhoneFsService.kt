@@ -1,0 +1,393 @@
+package com.kyufie.phonefs.service
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.os.Build
+import android.os.Bundle
+import android.os.Handler
+import android.os.IBinder
+import android.os.Looper
+import android.os.Message
+import android.os.Messenger
+import android.os.RemoteException
+import androidx.core.app.NotificationCompat
+import androidx.core.app.ServiceCompat
+import com.kyufie.phonefs.MainActivity
+import com.kyufie.phonefs.R
+import com.kyufie.phonefs.commands.CommandRunner
+import com.kyufie.phonefs.permissions.AppPermissionRegistry
+import com.kyufie.phonefs.providers.BatteryProvider
+import com.kyufie.phonefs.providers.BluetoothProvider
+import com.kyufie.phonefs.providers.CellularProvider
+import com.kyufie.phonefs.providers.ConnectivityProvider
+import com.kyufie.phonefs.providers.FlashlightProvider
+import com.kyufie.phonefs.providers.NotificationProvider
+import com.kyufie.phonefs.providers.ScreenProvider
+import com.kyufie.phonefs.providers.SensorDriver
+import com.kyufie.phonefs.providers.SystemProvider
+import com.kyufie.phonefs.providers.WifiProvider
+import com.kyufie.phonefs.ssh.AuthorizedKeyStore
+import com.kyufie.phonefs.ssh.ListenAddressValidator
+import com.kyufie.phonefs.ssh.PhoneFsSshServer
+import com.kyufie.phonefs.ssh.ServerConfigStore
+import com.kyufie.phonefs.ssh.ServerListenConfig
+import com.kyufie.phonefs.vfs.VirtualFileSystem
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.util.concurrent.CopyOnWriteArraySet
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class PhoneFsService : Service() {
+
+    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(1))
+    private var sshServer: PhoneFsSshServer? = null
+    private val clients = CopyOnWriteArraySet<Messenger>()
+    private val incomingMessenger = Messenger(
+        Handler(Looper.getMainLooper()) { msg ->
+            when (msg.what) {
+                MSG_REGISTER_CLIENT -> {
+                    msg.replyTo?.let { client ->
+                        clients.add(client)
+                        sendStatusToClient(client, _status.value)
+                    }
+                    true
+                }
+                MSG_UNREGISTER_CLIENT -> {
+                    msg.replyTo?.let { clients.remove(it) }
+                    true
+                }
+                MSG_CLEAR_ERROR -> {
+                    clearError()
+                    true
+                }
+                MSG_STOP_SERVER -> {
+                    stopServer()
+                    true
+                }
+                else -> false
+            }
+        }
+    )
+
+    override fun onCreate() {
+        super.onCreate()
+        createNotificationChannel()
+    }
+
+    private fun ensureSshServer(): PhoneFsSshServer {
+        sshServer?.let { return it }
+        val vfs = VirtualFileSystem(
+            drivers = listOf(
+                BatteryProvider(applicationContext),
+                SensorDriver(applicationContext),
+                SystemProvider(applicationContext),
+                ScreenProvider(applicationContext),
+                ConnectivityProvider(applicationContext),
+                WifiProvider(applicationContext),
+                BluetoothProvider(applicationContext),
+                CellularProvider(applicationContext),
+                NotificationProvider(applicationContext),
+                FlashlightProvider(applicationContext)
+            ),
+            permissionChecker = AppPermissionRegistry.checker(applicationContext)
+        )
+        val commandRunner = CommandRunner(vfs)
+        val keyStore = AuthorizedKeyStore(applicationContext)
+        return PhoneFsSshServer(
+            context = applicationContext,
+            commandRunner = commandRunner,
+            authorizedKeyStore = keyStore
+        ).also { sshServer = it }
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == ACTION_STOP) {
+            stopServer()
+            return START_NOT_STICKY
+        }
+
+        val config = resolveListenConfig(intent)
+        val notification = buildNotification(config)
+        promoteToForeground(notification)
+
+        if (intent?.action == ACTION_UPDATE_FOREGROUND) {
+            return START_STICKY
+        }
+
+        _status.update { it.copy(isTransitioning = true, lastError = null) }
+        broadcastStatus(_status.value)
+        serviceScope.launch {
+            try {
+                val server = ensureSshServer()
+                server.start(host = config.host, port = config.port)
+                val isStarted = server.isRunning()
+                updateState(
+                    running = isStarted,
+                    isTransitioning = false,
+                    host = if (isStarted) server.getListenHost() else null,
+                    port = if (isStarted) server.getListenPort() else config.port,
+                    lastError = null
+                )
+            } catch (e: Exception) {
+                updateState(
+                    running = false,
+                    isTransitioning = false,
+                    host = null,
+                    port = config.port,
+                    lastError = e.message?.takeIf { it.isNotBlank() } ?: "Failed to start SSH server"
+                )
+                withContext(Dispatchers.Main) {
+                    ServiceCompat.stopForeground(
+                        this@PhoneFsService,
+                        ServiceCompat.STOP_FOREGROUND_REMOVE
+                    )
+                    stopSelf()
+                }
+            }
+        }
+
+        return START_STICKY
+    }
+
+    private fun stopServer() {
+        _status.update { it.copy(isTransitioning = true) }
+        broadcastStatus(_status.value)
+        ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+        serviceScope.launch {
+            try {
+                sshServer?.stop()
+                sshServer = null
+            } finally {
+                updateState(
+                    running = false,
+                    isTransitioning = false,
+                    host = null,
+                    port = _status.value.activePort,
+                    lastError = _status.value.lastError
+                )
+                withContext(Dispatchers.Main) {
+                    stopSelf()
+                }
+            }
+        }
+    }
+
+    override fun onDestroy() {
+        _status.update { it.copy(isTransitioning = true) }
+        broadcastStatus(_status.value)
+        ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+        serviceScope.launch {
+            try {
+                sshServer?.stop()
+                sshServer = null
+            } finally {
+                updateState(
+                    running = false,
+                    isTransitioning = false,
+                    host = null,
+                    port = _status.value.activePort,
+                    lastError = _status.value.lastError
+                )
+                serviceScope.cancel()
+            }
+        }
+        super.onDestroy()
+    }
+
+    override fun onBind(intent: Intent?): IBinder = incomingMessenger.binder
+
+    private fun resolveListenConfig(intent: Intent?): ServerListenConfig {
+        val store = ServerConfigStore(applicationContext)
+        val extraHost = intent?.getStringExtra(EXTRA_LISTEN_HOST)
+        val extraPort = intent?.getIntExtra(EXTRA_LISTEN_PORT, -1) ?: -1
+        if (extraHost != null || extraPort != -1) {
+            if (extraHost != null) {
+                store.saveHost(extraHost)
+            }
+            if (extraPort != -1) {
+                store.savePort(extraPort)
+            }
+        }
+        return store.getConfig()
+    }
+
+    private fun clearError() {
+        _status.update { it.copy(lastError = null) }
+        broadcastStatus(_status.value)
+    }
+
+    private fun updateState(
+        running: Boolean,
+        isTransitioning: Boolean = false,
+        host: String?,
+        port: Int,
+        lastError: String?
+    ) {
+        val next = ServiceStatus(
+            running = running,
+            isTransitioning = isTransitioning,
+            activeHost = host,
+            activePort = port,
+            lastError = lastError
+        )
+        _status.value = next
+        broadcastStatus(next)
+    }
+
+    private fun broadcastStatus(status: ServiceStatus) {
+        for (client in clients) {
+            sendStatusToClient(client, status)
+        }
+    }
+
+    private fun sendStatusToClient(client: Messenger, status: ServiceStatus) {
+        val msg = Message.obtain(null, MSG_STATUS_UPDATE).apply {
+            data = status.toBundle()
+        }
+        try {
+            client.send(msg)
+        } catch (_: RemoteException) {
+            clients.remove(client)
+        }
+    }
+
+    private fun promoteToForeground(notification: Notification) {
+        val hasLocation = AppPermissionRegistry.ACCESS_FINE_LOCATION.isGranted(applicationContext)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            val baseType = ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+            val desiredType = if (hasLocation) {
+                baseType or ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
+            } else {
+                baseType
+            }
+            try {
+                startForeground(NOTIFICATION_ID, notification, desiredType)
+            } catch (_: SecurityException) {
+                startForeground(NOTIFICATION_ID, notification, baseType)
+            }
+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && hasLocation) {
+            try {
+                startForeground(
+                    NOTIFICATION_ID,
+                    notification,
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
+                )
+            } catch (_: SecurityException) {
+                startForeground(NOTIFICATION_ID, notification)
+            }
+        } else {
+            startForeground(NOTIFICATION_ID, notification)
+        }
+    }
+
+    private fun createNotificationChannel() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val channel = NotificationChannel(
+                CHANNEL_ID,
+                "phonefs SSH Server",
+                NotificationManager.IMPORTANCE_LOW
+            ).apply {
+                description = "Keeps the embedded phonefs SSH server running"
+            }
+            val nm = getSystemService(NotificationManager::class.java)
+            nm.createNotificationChannel(channel)
+        }
+    }
+
+    private fun buildNotification(config: ServerListenConfig): Notification {
+        val openIntent = Intent(this, MainActivity::class.java)
+        val pendingIntent = PendingIntent.getActivity(
+            this,
+            0,
+            openIntent,
+            PendingIntent.FLAG_IMMUTABLE
+        )
+        val stopIntent = Intent(this, PhoneFsService::class.java).setAction(ACTION_STOP)
+        val stopPendingIntent = PendingIntent.getService(
+            this,
+            1,
+            stopIntent,
+            PendingIntent.FLAG_IMMUTABLE
+        )
+        val endpoint = if (':' in config.host) {
+            "[${config.host}]:${config.port}"
+        } else {
+            "${config.host}:${config.port}"
+        }
+        return NotificationCompat.Builder(this, CHANNEL_ID)
+            .setContentTitle(getString(R.string.app_name))
+            .setContentText("SSH server listening on $endpoint")
+            .setSmallIcon(R.drawable.ic_notification)
+            .setContentIntent(pendingIntent)
+            .addAction(0, getString(R.string.action_stop_server), stopPendingIntent)
+            .setOngoing(true)
+            .build()
+    }
+
+    data class ServiceStatus(
+        val running: Boolean = false,
+        val isTransitioning: Boolean = false,
+        val activeHost: String? = null,
+        val activePort: Int = ListenAddressValidator.DEFAULT_PORT,
+        val lastError: String? = null
+    ) {
+        fun toBundle(): Bundle = Bundle().apply {
+            putBoolean(KEY_RUNNING, running)
+            putBoolean(KEY_TRANSITIONING, isTransitioning)
+            putString(KEY_ACTIVE_HOST, activeHost)
+            putInt(KEY_ACTIVE_PORT, activePort)
+            putString(KEY_LAST_ERROR, lastError)
+        }
+
+        companion object {
+            private const val KEY_RUNNING = "running"
+            private const val KEY_TRANSITIONING = "is_transitioning"
+            private const val KEY_ACTIVE_HOST = "active_host"
+            private const val KEY_ACTIVE_PORT = "active_port"
+            private const val KEY_LAST_ERROR = "last_error"
+
+            fun fromBundle(bundle: Bundle?): ServiceStatus {
+                if (bundle == null) return ServiceStatus()
+                return ServiceStatus(
+                    running = bundle.getBoolean(KEY_RUNNING, false),
+                    isTransitioning = bundle.getBoolean(KEY_TRANSITIONING, false),
+                    activeHost = bundle.getString(KEY_ACTIVE_HOST),
+                    activePort = bundle.getInt(KEY_ACTIVE_PORT, ListenAddressValidator.DEFAULT_PORT),
+                    lastError = bundle.getString(KEY_LAST_ERROR)
+                )
+            }
+        }
+    }
+
+    companion object {
+        const val ACTION_STOP = "com.kyufie.phonefs.ACTION_STOP"
+        const val ACTION_UPDATE_FOREGROUND = "com.kyufie.phonefs.ACTION_UPDATE_FOREGROUND"
+        const val EXTRA_LISTEN_HOST = "com.kyufie.phonefs.EXTRA_LISTEN_HOST"
+        const val EXTRA_LISTEN_PORT = "com.kyufie.phonefs.EXTRA_LISTEN_PORT"
+
+        const val MSG_REGISTER_CLIENT = 1
+        const val MSG_UNREGISTER_CLIENT = 2
+        const val MSG_CLEAR_ERROR = 3
+        const val MSG_STATUS_UPDATE = 4
+        const val MSG_STOP_SERVER = 5
+
+        private const val CHANNEL_ID = "phonefs_ssh_channel"
+        private const val NOTIFICATION_ID = 1001
+
+        private val _status = MutableStateFlow(ServiceStatus())
+    }
+}

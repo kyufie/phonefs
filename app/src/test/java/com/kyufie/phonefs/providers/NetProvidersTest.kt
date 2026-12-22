@@ -1,0 +1,348 @@
+package com.kyufie.phonefs.providers
+
+import com.kyufie.phonefs.vfs.PermissionChecker
+import com.kyufie.phonefs.vfs.VfsException
+import com.kyufie.phonefs.vfs.VfsPermission
+import com.kyufie.phonefs.vfs.VfsPermissions
+import com.kyufie.phonefs.vfs.VirtualFileSystem
+import com.kyufie.phonefs.vfs.WatchStopReason
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+
+class NetProvidersTest {
+
+    private class FakeConnectivitySource : ConnectivitySource {
+        var current = ConnectivitySnapshot(
+            connected = true,
+            validated = true,
+            type = "wifi",
+            metered = false,
+            vpn = true,
+            interfaceName = "wlan0",
+            ipAddresses = listOf("192.168.1.42", "fe80::1"),
+            dnsServers = listOf("1.1.1.1", "8.8.8.8")
+        )
+        var airplaneMode = false
+        private val connListeners = CopyOnWriteArrayList<() -> Unit>()
+        private val airplaneListeners = CopyOnWriteArrayList<() -> Unit>()
+
+        override fun snapshot(): ConnectivitySnapshot = current
+
+        override fun watchConnectivity(onChanged: () -> Unit): () -> Unit {
+            connListeners.add(onChanged)
+            return { connListeners.remove(onChanged) }
+        }
+
+        override fun isAirplaneMode(): Boolean = airplaneMode
+
+        override fun watchAirplaneMode(onChanged: () -> Unit): () -> Unit {
+            airplaneListeners.add(onChanged)
+            return { airplaneListeners.remove(onChanged) }
+        }
+
+        fun notifyConnectivity() = connListeners.forEach { it() }
+        fun notifyAirplane() = airplaneListeners.forEach { it() }
+    }
+
+    private class FakeWifiSource : WifiSource {
+        var supported = true
+        var current = WifiSnapshot(
+            enabled = true,
+            state = "connected",
+            ssid = "HomeWifi",
+            bssid = "aa:bb:cc:dd:ee:ff",
+            rssiDbm = -52,
+            linkSpeedMbps = 866,
+            frequencyMhz = 5180,
+            security = "wpa3",
+            ipAddresses = listOf("192.168.1.42", "fe80::1")
+        )
+        private val listeners = CopyOnWriteArrayList<() -> Unit>()
+
+        override fun isSupported(): Boolean = supported
+        override fun snapshot(): WifiSnapshot = current
+        override fun watch(onChanged: () -> Unit): () -> Unit {
+            listeners.add(onChanged)
+            return { listeners.remove(onChanged) }
+        }
+
+        fun notifyChanged() = listeners.forEach { it() }
+    }
+
+    private class FakeBluetoothSource : BluetoothSource {
+        var supported = true
+        var basic = BluetoothSnapshot(
+            enabled = true,
+            state = "on",
+            name = null,
+            connected = false,
+            bondedDevices = emptyList(),
+            ipAddresses = listOf("192.168.44.10")
+        )
+        var detailed = BluetoothSnapshot(
+            enabled = true,
+            state = "on",
+            name = "Pixel 9",
+            connected = true,
+            bondedDevices = listOf(
+                BondedBluetoothDevice("11:22:33:44:55:66", "dual", "WH-1000XM5"),
+                BondedBluetoothDevice("AA:BB:CC:DD:EE:FF", "le", "Keychron K2")
+            )
+        )
+        var currentScanMode = "connectable"
+        private val listeners = CopyOnWriteArrayList<() -> Unit>()
+
+        override fun isSupported(): Boolean = supported
+        override fun basicSnapshot(): BluetoothSnapshot = basic
+        override fun detailedSnapshot(): BluetoothSnapshot = detailed
+        override fun scanMode(): String = currentScanMode
+        override fun watch(onChanged: () -> Unit): () -> Unit {
+            listeners.add(onChanged)
+            return { listeners.remove(onChanged) }
+        }
+    }
+
+    private class FakeCellularSource : CellularSource {
+        var supported = true
+        var slots = 2
+        val snapshots = mutableMapOf<Int?, CellularSnapshot>(
+            null to CellularSnapshot(
+                carrier = "T-Mobile",
+                networkType = "nr",
+                dataEnabled = true,
+                dataState = "connected",
+                signalLevel = 4,
+                roaming = false,
+                simState = "ready",
+                callState = "idle",
+                ipAddresses = listOf("10.0.0.5")
+            ),
+            0 to CellularSnapshot(
+                carrier = "T-Mobile",
+                networkType = "nr",
+                dataEnabled = true,
+                dataState = "connected",
+                signalLevel = 4,
+                roaming = false,
+                simState = "ready",
+                callState = "idle",
+                ipAddresses = listOf("10.0.0.5")
+            ),
+            1 to CellularSnapshot(
+                carrier = "AT&T",
+                networkType = "lte",
+                dataEnabled = false,
+                dataState = "disconnected",
+                signalLevel = 2,
+                roaming = true,
+                simState = "ready",
+                callState = "ringing"
+            )
+        )
+        private val listeners = CopyOnWriteArrayList<Pair<Int?, () -> Unit>>()
+
+        override fun isSupported(): Boolean = supported
+        override fun slotCount(): Int = slots
+        override fun snapshot(slotIndex: Int?): CellularSnapshot = snapshots[slotIndex]!!
+        override fun watch(slotIndex: Int?, onChanged: () -> Unit): () -> Unit {
+            val entry = slotIndex to onChanged
+            listeners.add(entry)
+            return { listeners.remove(entry) }
+        }
+
+        fun notifySlot(slotIndex: Int?) {
+            listeners.filter { it.first == slotIndex }.forEach { it.second() }
+        }
+    }
+
+    private fun checkerFor(vararg granted: VfsPermission): PermissionChecker {
+        val set = granted.toSet()
+        return PermissionChecker { perm -> perm in set }
+    }
+
+    @Test
+    fun `connectivity provider exposes net nodes and watches changes`() {
+        val source = FakeConnectivitySource()
+        val vfs = VirtualFileSystem(listOf(ConnectivityProvider(source)))
+
+        val entries = vfs.list("/net").map { it.name }
+        assertTrue("README" in entries)
+        assertEquals("true\n", vfs.read("/net/connected"))
+        assertEquals("true\n", vfs.read("/net/validated"))
+        assertEquals("wifi\n", vfs.read("/net/type"))
+        assertEquals("false\n", vfs.read("/net/metered"))
+        assertEquals("true\n", vfs.read("/net/vpn"))
+        assertEquals("false\n", vfs.read("/net/airplane_mode"))
+        assertEquals("wlan0\n", vfs.read("/net/interface"))
+        assertEquals("192.168.1.42\nfe80::1\n", vfs.read("/net/ip"))
+        assertEquals("1.1.1.1\n8.8.8.8\n", vfs.read("/net/dns"))
+
+        val values = mutableListOf<String>()
+        val started = CountDownLatch(1)
+        val future = CompletableFuture.supplyAsync {
+            vfs.watch("/net/type", once = true, onValue = { values.add(it) }, registerCancel = {
+                started.countDown()
+            })
+        }
+        assertTrue(started.await(2, TimeUnit.SECONDS))
+        Thread.sleep(50)
+
+        // Duplicate emission should be ignored.
+        source.notifyConnectivity()
+        source.current = source.current.copy(type = "cellular")
+        source.notifyConnectivity()
+
+        assertEquals(WatchStopReason.COMPLETED, future.get(2, TimeUnit.SECONDS))
+        assertEquals(listOf("cellular\n"), values)
+    }
+
+    @Test
+    fun `wifi provider gates ssid and bssid on location permission`() {
+        val source = FakeWifiSource()
+        val deniedVfs = VirtualFileSystem(
+            drivers = listOf(WifiProvider(source)),
+            permissionChecker = checkerFor()
+        )
+        assertEquals("true\n", deniedVfs.read("/net/wifi/enabled"))
+        assertEquals("connected\n", deniedVfs.read("/net/wifi/state"))
+        assertEquals("-52\n", deniedVfs.read("/net/wifi/rssi"))
+        assertEquals("866\n", deniedVfs.read("/net/wifi/link_speed"))
+        assertEquals("5180\n", deniedVfs.read("/net/wifi/frequency"))
+        assertEquals("wpa3\n", deniedVfs.read("/net/wifi/security"))
+        assertEquals("192.168.1.42\nfe80::1\n", deniedVfs.read("/net/wifi/ip"))
+        assertThrows(VfsException.PermissionDeniedException::class.java) {
+            deniedVfs.read("/net/wifi/ssid")
+        }
+        assertThrows(VfsException.PermissionDeniedException::class.java) {
+            deniedVfs.read("/net/wifi/bssid")
+        }
+
+        val grantedVfs = VirtualFileSystem(
+            drivers = listOf(WifiProvider(source)),
+            permissionChecker = checkerFor(VfsPermissions.ACCESS_FINE_LOCATION)
+        )
+        assertEquals("HomeWifi\n", grantedVfs.read("/net/wifi/ssid"))
+        assertEquals("aa:bb:cc:dd:ee:ff\n", grantedVfs.read("/net/wifi/bssid"))
+
+        source.supported = false
+        assertThrows(VfsException.UnsupportedNodeException::class.java) {
+            grantedVfs.read("/net/wifi/enabled")
+        }
+    }
+
+    @Test
+    fun `bluetooth provider gates details on bluetooth connect and formats bonded`() {
+        val source = FakeBluetoothSource()
+        val deniedVfs = VirtualFileSystem(
+            drivers = listOf(BluetoothProvider(source)),
+            permissionChecker = checkerFor()
+        )
+        assertEquals("true\n", deniedVfs.read("/net/bluetooth/enabled"))
+        assertEquals("on\n", deniedVfs.read("/net/bluetooth/state"))
+        assertEquals("192.168.44.10\n", deniedVfs.read("/net/bluetooth/ip"))
+        source.basic = source.basic.copy(ipAddresses = emptyList())
+        assertEquals("none\n", deniedVfs.read("/net/bluetooth/ip"))
+        assertThrows(VfsException.PermissionDeniedException::class.java) {
+            deniedVfs.read("/net/bluetooth/name")
+        }
+        assertThrows(VfsException.PermissionDeniedException::class.java) {
+            deniedVfs.read("/net/bluetooth/scan_mode")
+        }
+        assertThrows(VfsException.PermissionDeniedException::class.java) {
+            deniedVfs.read("/net/bluetooth/bonded")
+        }
+
+        val connectOnlyVfs = VirtualFileSystem(
+            drivers = listOf(BluetoothProvider(source)),
+            permissionChecker = checkerFor(VfsPermissions.BLUETOOTH_CONNECT)
+        )
+        assertEquals("Pixel 9\n", connectOnlyVfs.read("/net/bluetooth/name"))
+        assertEquals("true\n", connectOnlyVfs.read("/net/bluetooth/connected"))
+        assertEquals(
+            "11:22:33:44:55:66  dual  WH-1000XM5\nAA:BB:CC:DD:EE:FF  le  Keychron K2\n",
+            connectOnlyVfs.read("/net/bluetooth/bonded")
+        )
+        assertThrows(VfsException.PermissionDeniedException::class.java) {
+            connectOnlyVfs.read("/net/bluetooth/scan_mode")
+        }
+
+        val grantedVfs = VirtualFileSystem(
+            drivers = listOf(BluetoothProvider(source)),
+            permissionChecker = checkerFor(
+                VfsPermissions.BLUETOOTH_CONNECT,
+                VfsPermissions.BLUETOOTH_SCAN
+            )
+        )
+        assertEquals("Pixel 9\n", grantedVfs.read("/net/bluetooth/name"))
+        assertEquals("connectable\n", grantedVfs.read("/net/bluetooth/scan_mode"))
+        assertEquals("true\n", grantedVfs.read("/net/bluetooth/connected"))
+        assertEquals(
+            "11:22:33:44:55:66  dual  WH-1000XM5\nAA:BB:CC:DD:EE:FF  le  Keychron K2\n",
+            grantedVfs.read("/net/bluetooth/bonded")
+        )
+        assertThrows(VfsException.UnsupportedWatchException::class.java) {
+            grantedVfs.watch(
+                "/net/bluetooth/bonded",
+                once = true,
+                onValue = {},
+                registerCancel = {}
+            )
+        }
+    }
+
+    @Test
+    fun `cellular provider exposes default and per-sim subdirectories`() {
+        val source = FakeCellularSource()
+        val deniedVfs = VirtualFileSystem(
+            drivers = listOf(CellularProvider(source)),
+            permissionChecker = checkerFor()
+        )
+        assertEquals(listOf("default", "sim0", "sim1"), deniedVfs.list("/net/cellular").map { it.name })
+        assertEquals("T-Mobile\n", deniedVfs.read("/net/cellular/default/carrier"))
+        assertEquals("10.0.0.5\n", deniedVfs.read("/net/cellular/default/ip"))
+        assertThrows(VfsException.NotFoundException::class.java) {
+            deniedVfs.read("/net/cellular/sim0/ip")
+        }
+        assertEquals("AT&T\n", deniedVfs.read("/net/cellular/sim1/carrier"))
+        assertEquals("true\n", deniedVfs.read("/net/cellular/sim1/roaming"))
+        assertEquals("2\n", deniedVfs.read("/net/cellular/sim1/signal_level"))
+        assertThrows(VfsException.PermissionDeniedException::class.java) {
+            deniedVfs.read("/net/cellular/default/network_type")
+        }
+        assertThrows(VfsException.PermissionDeniedException::class.java) {
+            deniedVfs.read("/net/cellular/sim1/call_state")
+        }
+
+        val grantedVfs = VirtualFileSystem(
+            drivers = listOf(CellularProvider(source)),
+            permissionChecker = checkerFor(VfsPermissions.READ_PHONE_STATE)
+        )
+        assertEquals("nr\n", grantedVfs.read("/net/cellular/default/network_type"))
+        assertEquals("true\n", grantedVfs.read("/net/cellular/default/data_enabled"))
+        assertEquals("lte\n", grantedVfs.read("/net/cellular/sim1/network_type"))
+        assertEquals("ringing\n", grantedVfs.read("/net/cellular/sim1/call_state"))
+
+        val values = mutableListOf<String>()
+        val started = CountDownLatch(1)
+        val future = CompletableFuture.supplyAsync {
+            grantedVfs.watch("/net/cellular/sim1/signal_level", once = true, onValue = {
+                values.add(it)
+            }, registerCancel = {
+                started.countDown()
+            })
+        }
+        assertTrue(started.await(2, TimeUnit.SECONDS))
+        Thread.sleep(50)
+        source.snapshots[1] = source.snapshots[1]!!.copy(signalLevel = 3)
+        source.notifySlot(1)
+
+        assertEquals(WatchStopReason.COMPLETED, future.get(2, TimeUnit.SECONDS))
+        assertEquals(listOf("3\n"), values)
+    }
+}

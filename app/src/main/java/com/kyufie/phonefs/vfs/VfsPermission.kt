@@ -1,0 +1,48 @@
+package com.kyufie.phonefs.vfs
+
+enum class VfsOperation {
+    READ,
+    WRITE,
+    WATCH,
+    ACTION
+}
+
+data class VfsPermission(
+    val id: String,
+    val description: String
+)
+
+fun interface PermissionChecker {
+    fun isGranted(permission: VfsPermission): Boolean
+}
+
+object VfsPermissions {
+    val WRITE_SETTINGS = VfsPermission(
+        id = "write_settings",
+        description = "Modify system settings"
+    )
+    val ACCESS_FINE_LOCATION = VfsPermission(
+        id = "access_fine_location",
+        description = "Access precise location for Wi-Fi details"
+    )
+    val BLUETOOTH_CONNECT = VfsPermission(
+        id = "bluetooth_connect",
+        description = "Connect and read paired Bluetooth devices"
+    )
+    val BLUETOOTH_SCAN = VfsPermission(
+        id = "bluetooth_scan",
+        description = "Read Bluetooth adapter scan mode"
+    )
+    val READ_PHONE_STATE = VfsPermission(
+        id = "read_phone_state",
+        description = "Read cellular network and call state"
+    )
+    val NOTIFICATION_LISTENER = VfsPermission(
+        id = "notification_listener",
+        description = "Read and dismiss device notifications"
+    )
+    val POST_NOTIFICATIONS = VfsPermission(
+        id = "post_notifications",
+        description = "Post notifications"
+    )
+}
