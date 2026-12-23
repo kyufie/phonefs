@@ -25,9 +25,9 @@
     <string name="action_confirm_public_listen">Listen publicly</string>
 
     <string name="section_permissions">Permissions</string>
-    <string name="permission_write_settings">Allow changing system settings from your device</string>
+    <string name="permission_write_settings">Allow changing system settings</string>
     <string name="permission_ignore_battery_optimizations">Allow the SSH server to keep running in the background</string>
-    <string name="permission_post_notifications">Allow showing notifications about the SSH server</string>
+    <string name="permission_post_notifications">Allow showing notifications</string>
     <string name="permission_notification_listener">Allow reading and dismissing notifications on your device</string>
     <string name="permission_location">Allow reading the name and address of the connected Wi-Fi network</string>
     <string name="permission_bluetooth_connect">Allow viewing and controlling connected Bluetooth devices</string>
