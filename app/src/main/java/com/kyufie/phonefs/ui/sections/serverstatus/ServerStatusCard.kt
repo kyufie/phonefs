@@ -1,0 +1,176 @@
+package com.kyufie.phonefs.ui.sections.serverstatus
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Terminal
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import com.kyufie.phonefs.R
+import com.kyufie.phonefs.ssh.ListenAddressValidator
+import com.kyufie.phonefs.ssh.NetworkInterfaceOption
+import com.kyufie.phonefs.ssh.ServerListenConfig
+import com.kyufie.phonefs.ui.components.SectionCard
+
+data class ServerUiState(
+    val isRunning: Boolean,
+    val isTransitioning: Boolean = false,
+    val listenConfig: ServerListenConfig,
+    val interfaceOptions: List<NetworkInterfaceOption>,
+    val isBatteryOptimizationExempt: Boolean = true
+)
+
+data class ServerCallbacks(
+    val onStart: () -> Unit,
+    val onStop: () -> Unit,
+    val onSelectListenHost: (String) -> Result<String>,
+    val onSavePort: (Int) -> Result<Int>,
+    val onRefreshInterfaces: () -> Unit,
+    val onRequestBatteryOptimizationExemption: () -> Unit
+)
+
+@Composable
+fun ServerStatusCard(
+    state: ServerUiState,
+    callbacks: ServerCallbacks
+) {
+    var listenMenuExpanded by remember { mutableStateOf(false) }
+    var pendingPublicHost by remember { mutableStateOf<String?>(null) }
+    var portInput by remember { mutableStateOf(state.listenConfig.port.toString()) }
+    var portError by remember { mutableStateOf<String?>(null) }
+    val focusManager = LocalFocusManager.current
+
+    fun applyHostSelection(host: String) {
+        callbacks.onSelectListenHost(host)
+    }
+
+    fun commitPortIfValid() {
+        ListenAddressValidator.validatePort(portInput).onSuccess { validPort ->
+            portError = null
+            if (validPort != state.listenConfig.port) {
+                callbacks.onSavePort(validPort)
+            }
+        }
+    }
+
+    fun onPortChange(newValue: String) {
+        portInput = newValue
+        ListenAddressValidator.validatePort(newValue).fold(
+            onSuccess = { portError = null },
+            onFailure = { err -> portError = err.message ?: "Invalid port" }
+        )
+    }
+
+    val controlsLocked = state.isRunning || state.isTransitioning
+
+    LaunchedEffect(controlsLocked) {
+        if (controlsLocked) listenMenuExpanded = false
+    }
+
+    LaunchedEffect(state.listenConfig.port) {
+        if (portInput.trim().toIntOrNull() != state.listenConfig.port) {
+            portInput = state.listenConfig.port.toString()
+            portError = null
+        }
+    }
+
+    pendingPublicHost?.let { targetHost ->
+        PublicListenConfirmDialog(
+            targetHost = targetHost,
+            onConfirm = {
+                pendingPublicHost = null
+                applyHostSelection(targetHost)
+            },
+            onDismiss = { pendingPublicHost = null }
+        )
+    }
+
+    SectionCard(
+        icon = Icons.Rounded.Terminal,
+        title = stringResource(R.string.section_ssh_server),
+        contentSpacing = 14.dp
+    ) {
+        val showPublicWarning = remember(state.listenConfig.host) {
+            ListenAddressValidator.isPublicListenHost(state.listenConfig.host)
+        }
+
+        if (showPublicWarning) {
+            PublicExposureWarningBanner(host = state.listenConfig.host)
+            Spacer(modifier = Modifier.height(16.dp))
+        }
+
+        if (!state.isBatteryOptimizationExempt) {
+            BatteryOptimizationWarningBanner(
+                onGrantClick = callbacks.onRequestBatteryOptimizationExemption
+            )
+            Spacer(modifier = Modifier.height(16.dp))
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.Top,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            ListenAddressDropdown(
+                isRunning = controlsLocked,
+                expanded = listenMenuExpanded,
+                listenHost = state.listenConfig.host,
+                interfaceOptions = state.interfaceOptions,
+                onExpandedChange = { nextExpanded ->
+                    if (!controlsLocked) {
+                        if (nextExpanded) callbacks.onRefreshInterfaces()
+                        listenMenuExpanded = nextExpanded
+                    }
+                },
+                onSelectHost = { host ->
+                    listenMenuExpanded = false
+                    if (ListenAddressValidator.isPublicListenHost(host)) {
+                        pendingPublicHost = host
+                    } else {
+                        applyHostSelection(host)
+                    }
+                },
+                modifier = Modifier.weight(1f)
+            )
+
+            PortTextField(
+                portInput = portInput,
+                portError = portError,
+                isRunning = controlsLocked,
+                onPortInputChange = ::onPortChange,
+                onCommitPort = ::commitPortIfValid,
+                onDone = {
+                    commitPortIfValid()
+                    focusManager.clearFocus()
+                }
+            )
+        }
+
+        Spacer(modifier = Modifier.height(16.dp))
+
+        ServerControlButton(
+            isRunning = state.isRunning,
+            isTransitioning = state.isTransitioning,
+            startEnabled = portError == null,
+            onStart = {
+                commitPortIfValid()
+                callbacks.onStart()
+            },
+            onStop = callbacks.onStop
+        )
+    }
+}

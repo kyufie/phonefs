@@ -33,9 +33,9 @@ import com.kyufie.phonefs.ui.sections.AuthorizedKeysCallbacks
 import com.kyufie.phonefs.ui.sections.AuthorizedKeysCard
 import com.kyufie.phonefs.ui.sections.PermissionItemUi
 import com.kyufie.phonefs.ui.sections.PermissionsCard
-import com.kyufie.phonefs.ui.sections.ServerCallbacks
-import com.kyufie.phonefs.ui.sections.ServerStatusCard
-import com.kyufie.phonefs.ui.sections.ServerUiState
+import com.kyufie.phonefs.ui.sections.serverstatus.ServerCallbacks
+import com.kyufie.phonefs.ui.sections.serverstatus.ServerStatusCard
+import com.kyufie.phonefs.ui.sections.serverstatus.ServerUiState
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)

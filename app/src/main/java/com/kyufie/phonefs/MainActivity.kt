@@ -30,8 +30,8 @@ import com.kyufie.phonefs.ssh.ServerListenConfig
 import com.kyufie.phonefs.ui.MainScreen
 import com.kyufie.phonefs.ui.sections.AuthorizedKeysCallbacks
 import com.kyufie.phonefs.ui.sections.PermissionItemUi
-import com.kyufie.phonefs.ui.sections.ServerCallbacks
-import com.kyufie.phonefs.ui.sections.ServerUiState
+import com.kyufie.phonefs.ui.sections.serverstatus.ServerCallbacks
+import com.kyufie.phonefs.ui.sections.serverstatus.ServerUiState
 import com.kyufie.phonefs.ui.theme.PhoneFsTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
