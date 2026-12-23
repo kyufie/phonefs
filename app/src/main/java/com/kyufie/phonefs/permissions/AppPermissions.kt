@@ -157,6 +157,13 @@ object AppPermissionRegistry {
         requestCode = 103
     )
 
+    val CAMERA: AppPermission = RuntimePermission(
+        permission = VfsPermissions.CAMERA,
+        descriptionRes = R.string.permission_camera,
+        manifestPermission = Manifest.permission.CAMERA,
+        requestCode = 105
+    )
+
     val all: List<AppPermission> = listOf(
         WRITE_SETTINGS,
         IGNORE_BATTERY_OPTIMIZATIONS,
@@ -165,7 +172,8 @@ object AppPermissionRegistry {
         ACCESS_FINE_LOCATION,
         BLUETOOTH_CONNECT,
         BLUETOOTH_SCAN,
-        READ_PHONE_STATE
+        READ_PHONE_STATE,
+        CAMERA
     )
 
     private val byId: Map<String, AppPermission> = all.associateBy { it.permission.id }

@@ -2,7 +2,7 @@
 
 **phonefs** gives you a sysfs-style way to inspect and control your Android phone from your computer (or locally if you prefer). It uses SSH, so you get auth and encryption for free and most information can be `cat`-ed or `watch`-ed without additional parsing.
 
-Once you open the app and start the server, your phone exposes its battery, sensors, network status, etc. as files and folders over SSH that can be acted upon using basic commands. If you know how to run `ls`, `cat`, and `write`, then you're good to go.
+Once you open the app and start the server, your phone exposes its battery, sensors, network status, cameras, and flash controls as files and folders over SSH. Photos can be captured with the `action` command and saved as JPEG output.
 
 ## Getting Started
 

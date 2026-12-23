@@ -25,7 +25,7 @@ import com.kyufie.phonefs.providers.BatteryProvider
 import com.kyufie.phonefs.providers.BluetoothProvider
 import com.kyufie.phonefs.providers.CellularProvider
 import com.kyufie.phonefs.providers.ConnectivityProvider
-import com.kyufie.phonefs.providers.FlashlightProvider
+import com.kyufie.phonefs.providers.CameraProvider
 import com.kyufie.phonefs.providers.NotificationProvider
 import com.kyufie.phonefs.providers.ScreenProvider
 import com.kyufie.phonefs.providers.SensorDriver
@@ -101,7 +101,7 @@ class PhoneFsService : Service() {
                 BluetoothProvider(applicationContext),
                 CellularProvider(applicationContext),
                 NotificationProvider(applicationContext),
-                FlashlightProvider(applicationContext)
+                CameraProvider(applicationContext)
             ),
             permissionChecker = AppPermissionRegistry.checker(applicationContext)
         )
@@ -267,25 +267,29 @@ class PhoneFsService : Service() {
 
     private fun promoteToForeground(notification: Notification) {
         val hasLocation = AppPermissionRegistry.ACCESS_FINE_LOCATION.isGranted(applicationContext)
+        val hasCamera = AppPermissionRegistry.CAMERA.isGranted(applicationContext)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             val baseType = ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
-            val desiredType = if (hasLocation) {
-                baseType or ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
-            } else {
-                baseType
-            }
+            var desiredType = baseType
+            if (hasLocation) desiredType = desiredType or ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
+            if (hasCamera) desiredType = desiredType or ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA
             try {
                 startForeground(NOTIFICATION_ID, notification, desiredType)
             } catch (_: SecurityException) {
                 startForeground(NOTIFICATION_ID, notification, baseType)
             }
+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && (hasLocation || hasCamera)) {
+            var desiredType = 0
+            if (hasLocation) desiredType = desiredType or ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
+            if (hasCamera) desiredType = desiredType or ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA
+            try {
+                startForeground(NOTIFICATION_ID, notification, desiredType)
+            } catch (_: SecurityException) {
+                startForeground(NOTIFICATION_ID, notification)
+            }
         } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && hasLocation) {
             try {
-                startForeground(
-                    NOTIFICATION_ID,
-                    notification,
-                    ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
-                )
+                startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION)
             } catch (_: SecurityException) {
                 startForeground(NOTIFICATION_ID, notification)
             }

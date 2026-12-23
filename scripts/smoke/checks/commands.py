@@ -8,7 +8,7 @@ from smoke.core import ProviderSuite, SmokeContext, quote_vfs_arg
 
 EXPECTED_ROOT_DIRS = {
     "battery/",
-    "flashlight/",
+    "camera/",
     "net/",
     "notification/",
     "screen/",

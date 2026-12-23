@@ -17,6 +17,7 @@ fun interface PermissionChecker {
 }
 
 object VfsPermissions {
+    val CAMERA = VfsPermission("camera", "Access cameras, capture photos, and control camera flash")
     val WRITE_SETTINGS = VfsPermission(
         id = "write_settings",
         description = "Modify system settings"

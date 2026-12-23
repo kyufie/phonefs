@@ -33,6 +33,7 @@
     <string name="permission_bluetooth_connect">Allow viewing and controlling connected Bluetooth devices</string>
     <string name="permission_bluetooth_scan">Allow discovering nearby Bluetooth devices</string>
     <string name="permission_read_phone_state">Allow reading cellular network and phone status</string>
+    <string name="permission_camera">Allow reading camera details, controlling the flash, and capturing photos</string>
     <string name="permission_grant">Grant</string>
     <string name="section_authorized_keys">Authorized Keys</string>
     <string name="dialog_add_key_title">Add Authorized Key</string>
