@@ -343,6 +343,10 @@ class CommandRunnerTest {
             )
         )
         val customRunner = CommandRunner(customVfs)
+        assertEquals(
+            listOf("/sensors/pressure/default/value"),
+            customRunner.complete("cat /sensors/pressure/default/val", "/", false).candidates
+        )
 
         fun exec(cmd: String): Triple<CommandResult, String, String> {
             val outWriter = java.io.StringWriter()

@@ -412,7 +412,7 @@ class CommandRunner(private val vfs: VirtualFileSystem) {
                     "action" -> VfsOperation.ACTION
                     else -> null
                 }
-                entry.type == NodeType.DIRECTORY || (entry.supported && (required == null || required in entry.capabilities))
+                entry.type == NodeType.DIRECTORY || required == null || required in entry.capabilities
             }
             .sortedBy { it.name }
             .map { entry ->
