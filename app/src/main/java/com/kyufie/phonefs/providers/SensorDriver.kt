@@ -94,7 +94,12 @@ class SensorDriver(
         val valueNode: FileNode = if (sensor != null) {
             SensorValueNode(sensor, spec)
         } else {
-            StaticFileNode("", doc = spec.description, supported = supported)
+            object : FileNode {
+                override val doc = spec.description
+                override val capabilities = setOf(VfsOperation.READ, VfsOperation.WATCH)
+                override fun isSupported() = false
+                override fun read() = ""
+            }
         }
 
         return DirectoryNode().apply {
