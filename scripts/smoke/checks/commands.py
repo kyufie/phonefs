@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 
-from smoke.core import ProviderSuite, SmokeContext, quote_vfs_arg
+from smoke.core import ProviderSuite, SmokeContext
 
 EXPECTED_ROOT_DIRS = {
     "battery/",
@@ -107,8 +107,8 @@ def _check_negative_commands(ctx: SmokeContext) -> None:
 
     ctx.assert_write_rejected("/battery/capacity", "50", expected_exit=1)
 
-    append_out = ctx.exec(f"write {quote_vfs_arg('/screen/brightness')} 50 >>")
-    ctx.assert_eq(append_out.exit_code, 2, "append redirection unsupported")
+    operator_text = ctx.exec("nonexistent_cmd >>")
+    ctx.assert_eq(operator_text.exit_code, 127, "greater-than text is parsed as an ordinary argument")
 
     bad_watch_flag = ctx.exec("watch --bogus /battery/capacity")
     ctx.assert_eq(bad_watch_flag.exit_code, 2, "invalid watch flag")

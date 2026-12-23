@@ -200,8 +200,8 @@ class CommandRunnerTest {
             CommandRunner.tokenize("""echo "hello world" foo\ bar 'a\b' "say \"hi\""""")
         )
         assertEquals(
-            listOf("echo", "it's", "a>b", "c>d"),
-            CommandRunner.tokenize("""echo 'it'\''s' a\>b "c>d"""")
+            listOf("echo", "it's", "a>b", "c>d", "a>b", ">", ">>"),
+            CommandRunner.tokenize("""echo 'it'\''s' a\>b "c>d" a>b > >>""")
         )
         assertEquals(
             listOf("echo", "line\\n", ""),
@@ -220,16 +220,18 @@ class CommandRunnerTest {
         assertThrows(CommandParseException::class.java) {
             CommandRunner.parseCommand("""echo trailing\""")
         }
-        assertThrows(CommandParseException::class.java) {
-            CommandRunner.parseCommand("echo hi >")
-        }
-        assertThrows(CommandParseException::class.java) {
-            CommandRunner.parseCommand("echo hi >> /screen/brightness")
-        }
+        assertEquals(
+            listOf("echo", "hi", ">"),
+            CommandRunner.parseCommand("echo hi >").tokens
+        )
+        assertEquals(
+            listOf("echo", "hi", ">>", "/screen/brightness"),
+            CommandRunner.parseCommand("echo hi >> /screen/brightness").tokens
+        )
     }
 
     @Test
-    fun `write replaces echo redirection`() {
+    fun `write stores values and greater-than text is ordinary input`() {
         val (writeRes, writeOut, writeErr) = runCmd("write /screen/brightness 200")
         assertEquals(0, writeRes.exitCode)
         assertEquals("", writeOut)
@@ -246,7 +248,10 @@ class CommandRunnerTest {
         assertTrue(roErr.contains("read-only"))
 
         assertEquals(127, runCmd("echo hello").first.exitCode)
-        assertEquals(2, runCmd("write /screen/brightness 80 > /screen/brightness").first.exitCode)
+        val (plainTextRes, _, plainTextErr) = runCmd("write /screen/brightness 80 > /screen/brightness")
+        assertEquals(0, plainTextRes.exitCode)
+        assertEquals("", plainTextErr)
+        assertEquals("80 > /screen/brightness", vfs.read("/screen/brightness"))
     }
 
     @Test
