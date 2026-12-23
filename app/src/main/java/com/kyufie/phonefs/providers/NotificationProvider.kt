@@ -361,9 +361,6 @@ class NotificationProvider(
 
         override fun action(args: ActionArgs): ActionOutput {
             val target = args.string("id").trim()
-            if (target.isEmpty()) {
-                throw VfsException.InvalidValueException("Notification id cannot be empty")
-            }
             if (target == "all") {
                 source.dismissAll()
                 return ActionOutput.Text("")
