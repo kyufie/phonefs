@@ -7,7 +7,7 @@ sealed interface ArgType {
     data class Text(val allowBlank: Boolean = false) : ArgType {
         override fun parse(name: String, raw: String): String {
             if (!allowBlank && raw.isBlank()) {
-                throw VfsException.InvalidValueException("Argument '$name' must not be blank")
+                throw ProviderException.InvalidValueException("Argument '$name' must not be blank")
             }
             return raw
         }
@@ -24,12 +24,12 @@ sealed interface ArgType {
 
         override fun parse(name: String, raw: String): Int {
             val parsed = raw.toIntOrNull()
-                ?: throw VfsException.InvalidValueException("Argument '$name' must be an integer: $raw")
+                ?: throw ProviderException.InvalidValueException("Argument '$name' must be an integer: $raw")
             if (min != null && parsed < min) {
-                throw VfsException.InvalidValueException("Argument '$name' must be >= $min: $parsed")
+                throw ProviderException.InvalidValueException("Argument '$name' must be >= $min: $parsed")
             }
             if (max != null && parsed > max) {
-                throw VfsException.InvalidValueException("Argument '$name' must be <= $max: $parsed")
+                throw ProviderException.InvalidValueException("Argument '$name' must be <= $max: $parsed")
             }
             return parsed
         }
@@ -46,7 +46,7 @@ sealed interface ArgType {
         override fun parse(name: String, raw: String): Boolean = when (raw.lowercase()) {
             "true", "1" -> true
             "false", "0" -> false
-            else -> throw VfsException.InvalidValueException(
+            else -> throw ProviderException.InvalidValueException(
                 "Argument '$name' must be a boolean (true/false/1/0): $raw"
             )
         }
@@ -57,10 +57,10 @@ sealed interface ArgType {
     data class Choice(val values: List<String>) : ArgType {
         override fun parse(name: String, raw: String): String {
             if (values.isEmpty()) {
-                throw VfsException.InvalidValueException("Argument '$name' has no valid choices")
+                throw ProviderException.InvalidValueException("Argument '$name' has no valid choices")
             }
             if (raw !in values) {
-                throw VfsException.InvalidValueException(
+                throw ProviderException.InvalidValueException(
                     "Argument '$name' must be one of ${values.joinToString(", ")}: $raw"
                 )
             }
@@ -87,7 +87,7 @@ data class ActionArg(
         if (default != null) {
             try {
                 type.parse(name, default)
-            } catch (e: VfsException.InvalidValueException) {
+            } catch (e: ProviderException.InvalidValueException) {
                 throw IllegalArgumentException("Invalid default for ActionArg '$name': ${e.message}", e)
             }
         }
@@ -147,20 +147,20 @@ object ActionArgParser {
             val eqIndex = token.indexOf('=')
             if (eqIndex <= 0 && !namedStarted) {
                 val spec = specs.getOrNull(nextPositionalIndex)
-                    ?: throw VfsException.InvalidValueException("Too many positional arguments: $token")
-                if (spec.name in parsed) throw VfsException.InvalidValueException("Duplicate argument: ${spec.name}")
+                    ?: throw ProviderException.InvalidValueException("Too many positional arguments: $token")
+                if (spec.name in parsed) throw ProviderException.InvalidValueException("Duplicate argument: ${spec.name}")
                 parsed[spec.name] = spec.type.parse(spec.name, token)
                 nextPositionalIndex++
                 continue
             }
             if (eqIndex <= 0) {
-                throw VfsException.InvalidValueException("Positional argument after named argument: $token")
+                throw ProviderException.InvalidValueException("Positional argument after named argument: $token")
             }
             namedStarted = true
 
             val key = token.substring(0, eqIndex)
             val rawValue = token.substring(eqIndex + 1)
-            val spec = specsByName[key] ?: throw VfsException.InvalidValueException(
+            val spec = specsByName[key] ?: throw ProviderException.InvalidValueException(
                 "Unknown argument '$key'" + if (specs.isNotEmpty()) {
                     " (expected: ${specs.joinToString(", ") { it.name }})"
                 } else {
@@ -169,7 +169,7 @@ object ActionArgParser {
             )
 
             if (key in parsed) {
-                throw VfsException.InvalidValueException("Duplicate argument: $key")
+                throw ProviderException.InvalidValueException("Duplicate argument: $key")
             }
 
             parsed[key] = spec.type.parse(key, rawValue)
@@ -177,7 +177,7 @@ object ActionArgParser {
 
         val missing = specs.filter { it.required && it.name !in parsed }
         if (missing.isNotEmpty()) {
-            throw VfsException.InvalidValueException(
+            throw ProviderException.InvalidValueException(
                 "Missing required argument(s): ${missing.joinToString(", ") { it.name }}" +
                     " (expected: ${specs.joinToString(", ") { it.name }})"
             )

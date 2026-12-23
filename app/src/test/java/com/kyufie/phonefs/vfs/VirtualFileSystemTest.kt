@@ -1,10 +1,47 @@
 package com.kyufie.phonefs.vfs
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertThrows
 import org.junit.Test
+import java.util.concurrent.CancellationException
 
 class VirtualFileSystemTest {
+
+    @Test
+    fun `wraps unexpected provider exceptions with path and preserves cancellation`() {
+        val providerFailure = IllegalStateException("device state changed")
+        val cancellation = CancellationException("watch cancelled")
+        val interruption = InterruptedException("provider interrupted")
+        val vfs = VirtualFileSystem(
+            listOf(
+                object : VfsDriver {
+                    override fun register(registry: VfsRegistry) {
+                        registry.registerFile("/failure", object : FileNode {
+                            override val doc = "Fails while reading"
+                            override fun read(): String = throw providerFailure
+                        })
+                        registry.registerFile("/cancel", object : FileNode {
+                            override val doc = "Cancels while reading"
+                            override fun read(): String = throw cancellation
+                        })
+                        registry.registerFile("/interrupt", object : FileNode {
+                            override val doc = "Interrupts while reading"
+                            override fun read(): String = throw interruption
+                        })
+                    }
+                }
+            )
+        )
+
+        val wrapped = assertThrows(ProviderException.FailureException::class.java) {
+            vfs.read("/failure")
+        }
+        assertEquals("/failure: device state changed", wrapped.message)
+        assertSame(providerFailure, wrapped.cause)
+        assertSame(cancellation, assertThrows(CancellationException::class.java) { vfs.read("/cancel") })
+        assertSame(interruption, assertThrows(InterruptedException::class.java) { vfs.read("/interrupt") })
+    }
 
     private class FakeFileNode(
         private var value: String,
@@ -568,7 +605,7 @@ class VirtualFileSystemTest {
                                 override fun requiredPermissions(op: VfsOperation): Set<VfsPermission> =
                                     if (op == VfsOperation.ACTION) setOf(actionPerm) else emptySet()
 
-                                override fun read(): String = throw VfsException.UnsupportedReadException()
+                                override fun read(): String = throw UnsupportedOperationException("Action-only node")
 
                                 override fun action(args: ActionArgs): ActionOutput {
                                     return ActionOutput.Text("q=${args.int("quality")},f=${args.string("flash")}")
@@ -604,9 +641,10 @@ class VirtualFileSystemTest {
         assertEquals(ActionOutput.Text("q=90,f=on"), output)
 
         // Invalid argument rejected before node.action
-        assertThrows(VfsException.InvalidValueException::class.java) {
+        val invalidArgument = assertThrows(ProviderException.InvalidValueException::class.java) {
             vfs.action("/camera/capture", rawArgs = listOf("flash=auto"))
         }
+        assertEquals("/camera/capture: Argument 'flash' must be one of off, on: auto", invalidArgument.message)
 
         // README includes ---x and Actions section
         val expectedReadme = """

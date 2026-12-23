@@ -11,7 +11,7 @@ import android.view.Display
 import android.view.Surface
 import com.kyufie.phonefs.vfs.FileNode
 import com.kyufie.phonefs.vfs.VfsDriver
-import com.kyufie.phonefs.vfs.VfsException
+import com.kyufie.phonefs.vfs.ProviderException
 import com.kyufie.phonefs.vfs.VfsOperation
 import com.kyufie.phonefs.vfs.VfsPermission
 import com.kyufie.phonefs.vfs.VfsPermissions
@@ -143,7 +143,7 @@ class AndroidScreenSource(private val context: Context) : ScreenSource {
             90 -> Surface.ROTATION_90
             180 -> Surface.ROTATION_180
             270 -> Surface.ROTATION_270
-            else -> throw VfsException.InvalidValueException(
+            else -> throw ProviderException.InvalidValueException(
                 "Invalid rotation '$degrees': expected 0, 90, 180, or 270"
             )
         }
@@ -203,14 +203,9 @@ class AndroidScreenSource(private val context: Context) : ScreenSource {
     }
 
     private fun putSystemInt(name: String, value: Int, errorMessage: String) {
-        if (!Settings.System.canWrite(context)) {
-            throw VfsException.PermissionDeniedException(
-                "WRITE_SETTINGS permission not granted; allow 'Modify system settings' for phonefs"
-            )
-        }
         val updated = Settings.System.putInt(context.contentResolver, name, value)
         if (!updated) {
-            throw VfsException.InvalidValueException(errorMessage)
+            throw IllegalStateException(errorMessage)
         }
     }
 
@@ -280,7 +275,7 @@ class ScreenProvider(
                 validator = { content -> when (val trimmed = content.trim().lowercase()) {
                         "manual" -> BrightnessMode.MANUAL
                         "auto" -> BrightnessMode.AUTO
-                        else -> throw VfsException.InvalidValueException(
+                        else -> throw ProviderException.InvalidValueException(
                             "Invalid brightness mode '$trimmed': expected 'manual' or 'auto'"
                         )
                     } },
@@ -320,7 +315,7 @@ class ScreenProvider(
                     val trimmed = content.trim()
                     val degrees = trimmed.toIntOrNull()
                     if (degrees !in VALID_ROTATIONS) {
-                        throw VfsException.InvalidValueException(
+                        throw ProviderException.InvalidValueException(
                             "Invalid rotation '$trimmed': expected 0, 90, 180, or 270"
                         )
                     }

@@ -9,7 +9,6 @@ import android.os.Build
 import androidx.core.content.ContextCompat
 import com.kyufie.phonefs.vfs.FileNode
 import com.kyufie.phonefs.vfs.VfsDriver
-import com.kyufie.phonefs.vfs.VfsException
 import com.kyufie.phonefs.vfs.VfsOperation
 import com.kyufie.phonefs.vfs.VfsRegistry
 import java.util.concurrent.Executors

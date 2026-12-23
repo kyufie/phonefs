@@ -2,6 +2,7 @@ package com.kyufie.phonefs.providers
 
 import com.kyufie.phonefs.commands.CommandRunner
 import com.kyufie.phonefs.vfs.PermissionChecker
+import com.kyufie.phonefs.vfs.ProviderException
 import com.kyufie.phonefs.vfs.VfsException
 import com.kyufie.phonefs.vfs.VfsPermission
 import com.kyufie.phonefs.vfs.VfsPermissions
@@ -269,10 +270,10 @@ class NotificationProviderTest {
         assertEquals(listOf("k1"), source.dismissedIds)
         assertEquals(1, source.active.size)
 
-        assertThrows(VfsException.NotificationNotFoundException::class.java) {
+        assertThrows(ProviderException.InvalidValueException::class.java) {
             vfs.action("/notification/dismiss", rawArgs = listOf("missing"))
         }
-        assertThrows(VfsException.InvalidValueException::class.java) {
+        assertThrows(ProviderException.InvalidValueException::class.java) {
             vfs.action("/notification/dismiss", rawArgs = listOf("   "))
         }
 
@@ -294,7 +295,7 @@ class NotificationProviderTest {
         assertEquals(NotificationPriority.DEFAULT, req.priority)
         assertFalse(req.ongoing)
 
-        assertThrows(VfsException.InvalidValueException::class.java) {
+        assertThrows(ProviderException.InvalidValueException::class.java) {
             vfs.action("/notification/post", rawArgs = listOf("  "))
         }
     }
@@ -313,16 +314,16 @@ class NotificationProviderTest {
         assertEquals(NotificationPriority.HIGH, req.priority)
         assertTrue(req.ongoing)
 
-        assertThrows(VfsException.InvalidValueException::class.java) {
+        assertThrows(ProviderException.InvalidValueException::class.java) {
             vfs.action("/notification/post", rawArgs = listOf("title=OnlyTitle"))
         }
-        assertThrows(VfsException.InvalidValueException::class.java) {
+        assertThrows(ProviderException.InvalidValueException::class.java) {
             vfs.action("/notification/post", rawArgs = listOf("text=Hi", "id=build-1"))
         }
-        assertThrows(VfsException.InvalidValueException::class.java) {
+        assertThrows(ProviderException.InvalidValueException::class.java) {
             vfs.action("/notification/post", rawArgs = listOf("text=Hi", "priority=urgent"))
         }
-        assertThrows(VfsException.InvalidValueException::class.java) {
+        assertThrows(ProviderException.InvalidValueException::class.java) {
             vfs.action("/notification/post", rawArgs = listOf("text="))
         }
     }

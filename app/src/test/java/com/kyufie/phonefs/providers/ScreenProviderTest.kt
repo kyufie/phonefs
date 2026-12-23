@@ -1,5 +1,7 @@
 package com.kyufie.phonefs.providers
 
+import com.kyufie.phonefs.vfs.PermissionChecker
+import com.kyufie.phonefs.vfs.ProviderException
 import com.kyufie.phonefs.vfs.VfsException
 import com.kyufie.phonefs.vfs.VfsPermissions
 import com.kyufie.phonefs.vfs.VirtualFileSystem
@@ -107,7 +109,7 @@ class ScreenProviderTest {
 
         private fun requireWrite() {
             if (!canWrite) {
-                throw VfsException.PermissionDeniedException("WRITE_SETTINGS permission not granted")
+                throw SecurityException("WRITE_SETTINGS permission not granted")
             }
         }
 
@@ -167,7 +169,7 @@ class ScreenProviderTest {
     @Test
     fun `writes valid values and rejects invalid values or missing permission`() {
         val source = FakeScreenSource()
-        val vfs = VirtualFileSystem(listOf(ScreenProvider(source)))
+        val vfs = VirtualFileSystem(listOf(ScreenProvider(source)), PermissionChecker { source.canWrite })
 
         vfs.write("/screen/brightness", "/", "0\n")
         assertEquals(0, source.currentBrightness)
@@ -189,22 +191,22 @@ class ScreenProviderTest {
         vfs.write("/screen/rotation", "/", "90\n")
         assertEquals("90\n", vfs.read("/screen/rotation"))
 
-        assertThrows(VfsException.InvalidValueException::class.java) {
+        assertThrows(ProviderException.InvalidValueException::class.java) {
             vfs.write("/screen/brightness", "/", "-1")
         }
-        assertThrows(VfsException.InvalidValueException::class.java) {
+        assertThrows(ProviderException.InvalidValueException::class.java) {
             vfs.write("/screen/brightness", "/", "256")
         }
-        assertThrows(VfsException.InvalidValueException::class.java) {
+        assertThrows(ProviderException.InvalidValueException::class.java) {
             vfs.write("/screen/brightness_mode", "/", "adaptive")
         }
-        assertThrows(VfsException.InvalidValueException::class.java) {
+        assertThrows(ProviderException.InvalidValueException::class.java) {
             vfs.write("/screen/timeout", "/", "0")
         }
-        assertThrows(VfsException.InvalidValueException::class.java) {
+        assertThrows(ProviderException.InvalidValueException::class.java) {
             vfs.write("/screen/auto_rotate", "/", "maybe")
         }
-        assertThrows(VfsException.InvalidValueException::class.java) {
+        assertThrows(ProviderException.InvalidValueException::class.java) {
             vfs.write("/screen/rotation", "/", "45")
         }
         assertThrows(VfsException.UnsupportedWriteException::class.java) {

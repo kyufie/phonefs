@@ -51,10 +51,10 @@ class ActionSpecTest {
         assertEquals("hello", positional.string("text"))
         assertEquals("high", positional.string("priority"))
 
-        assertThrows(VfsException.InvalidValueException::class.java) {
+        assertThrows(ProviderException.InvalidValueException::class.java) {
             ActionArgParser.parse(specs, listOf("priority=high", "hello"))
         }
-        assertThrows(VfsException.InvalidValueException::class.java) {
+        assertThrows(ProviderException.InvalidValueException::class.java) {
             ActionArgParser.parse(specs, listOf("first", "second", "third"))
         }
     }
@@ -66,17 +66,17 @@ class ActionSpecTest {
             ActionArg("force", ArgType.Bool, default = "false", doc = "Force")
         )
 
-        val unknown = assertThrows(VfsException.InvalidValueException::class.java) {
+        val unknown = assertThrows(ProviderException.InvalidValueException::class.java) {
             ActionArgParser.parse(specs, listOf("id=1", "bogus=2"))
         }
         assertTrue(unknown.message!!.contains("bogus"))
 
-        val duplicate = assertThrows(VfsException.InvalidValueException::class.java) {
+        val duplicate = assertThrows(ProviderException.InvalidValueException::class.java) {
             ActionArgParser.parse(specs, listOf("id=1", "id=2"))
         }
         assertTrue(duplicate.message!!.contains("id"))
 
-        val missing = assertThrows(VfsException.InvalidValueException::class.java) {
+        val missing = assertThrows(ProviderException.InvalidValueException::class.java) {
             ActionArgParser.parse(specs, listOf("force=true"))
         }
         assertTrue(missing.message!!.contains("id"))
@@ -91,22 +91,22 @@ class ActionSpecTest {
             ActionArg("mode", ArgType.Choice(listOf("auto", "off")), doc = "Mode")
         )
 
-        assertThrows(VfsException.InvalidValueException::class.java) {
+        assertThrows(ProviderException.InvalidValueException::class.java) {
             ActionArgParser.parse(specs, listOf("msg=   "))
         }
-        assertThrows(VfsException.InvalidValueException::class.java) {
+        assertThrows(ProviderException.InvalidValueException::class.java) {
             ActionArgParser.parse(specs, listOf("num=abc"))
         }
-        assertThrows(VfsException.InvalidValueException::class.java) {
+        assertThrows(ProviderException.InvalidValueException::class.java) {
             ActionArgParser.parse(specs, listOf("num=9"))
         }
-        assertThrows(VfsException.InvalidValueException::class.java) {
+        assertThrows(ProviderException.InvalidValueException::class.java) {
             ActionArgParser.parse(specs, listOf("num=21"))
         }
-        assertThrows(VfsException.InvalidValueException::class.java) {
+        assertThrows(ProviderException.InvalidValueException::class.java) {
             ActionArgParser.parse(specs, listOf("flag=yes"))
         }
-        assertThrows(VfsException.InvalidValueException::class.java) {
+        assertThrows(ProviderException.InvalidValueException::class.java) {
             ActionArgParser.parse(specs, listOf("mode=torch"))
         }
 

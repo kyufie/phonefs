@@ -20,7 +20,6 @@ import com.kyufie.phonefs.vfs.ArgType
 import com.kyufie.phonefs.vfs.FileNode
 import com.kyufie.phonefs.vfs.StaticFileNode
 import com.kyufie.phonefs.vfs.VfsDriver
-import com.kyufie.phonefs.vfs.VfsException
 import com.kyufie.phonefs.vfs.VfsOperation
 import com.kyufie.phonefs.vfs.VfsPermissions
 import com.kyufie.phonefs.vfs.VfsRegistry

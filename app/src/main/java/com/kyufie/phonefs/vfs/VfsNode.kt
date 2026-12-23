@@ -27,10 +27,25 @@ sealed class VfsException(private val detail: String) : Exception(detail) {
     class UnsupportedWriteException : VfsException("Node is read-only")
     class UnsupportedActionException : VfsException("Node does not support action")
     class UnsupportedNodeException : VfsException("Node is not supported by this device")
-    class NotificationNotFoundException(id: String) : VfsException("No active notification with id: $id")
-    class InvalidValueException(message: String) : VfsException(message)
     class PermissionDeniedException(message: String) : VfsException(message)
     fun atPath(path: String): VfsException {
+        if (pathContext == null) pathContext = path
+        return this
+    }
+}
+
+sealed class ProviderException(
+    private val detail: String,
+    cause: Throwable? = null
+) : Exception(detail, cause) {
+    private var pathContext: String? = null
+    override val message: String
+        get() = pathContext?.let { "$it: $detail" } ?: detail
+
+    class InvalidValueException(message: String) : ProviderException(message)
+    class FailureException(message: String, cause: Throwable) : ProviderException(message, cause)
+
+    fun atPath(path: String): ProviderException {
         if (pathContext == null) pathContext = path
         return this
     }
@@ -96,12 +111,12 @@ object WriteValidators {
     ): (String) -> Int = { content ->
         val valueText = content.trim()
         val value = valueText.toIntOrNull()
-            ?: throw VfsException.InvalidValueException("Invalid $label '$valueText': expected integer")
+            ?: throw ProviderException.InvalidValueException("Invalid $label '$valueText': expected integer")
         if (range != null && value !in range) {
-            throw VfsException.InvalidValueException("$label out of range ($value): expected ${range.first}..${range.last}")
+            throw ProviderException.InvalidValueException("$label out of range ($value): expected ${range.first}..${range.last}")
         }
         if (minimum != null && value < minimum) {
-            throw VfsException.InvalidValueException("$label must be at least $minimum ($value)")
+            throw ProviderException.InvalidValueException("$label must be at least $minimum ($value)")
         }
         value
     }
@@ -110,7 +125,7 @@ object WriteValidators {
         when (val value = content.trim().lowercase()) {
             "true", "1" -> true
             "false", "0" -> false
-            else -> throw VfsException.InvalidValueException("Invalid $label value '$value': expected 'true' or 'false'")
+            else -> throw ProviderException.InvalidValueException("Invalid $label value '$value': expected 'true' or 'false'")
         }
     }
 }

@@ -13,7 +13,7 @@ import com.kyufie.phonefs.vfs.ActionArg
 import com.kyufie.phonefs.vfs.ActionOutput
 import com.kyufie.phonefs.vfs.ActionArgs
 import com.kyufie.phonefs.vfs.ArgType
-import com.kyufie.phonefs.vfs.VfsException
+import com.kyufie.phonefs.vfs.ProviderException
 import com.kyufie.phonefs.vfs.VfsOperation
 import com.kyufie.phonefs.vfs.VfsPermission
 import com.kyufie.phonefs.vfs.VfsPermissions
@@ -118,7 +118,7 @@ internal object NotificationFormat {
                 continue
             }
             if (i + 1 >= value.length) {
-                throw VfsException.InvalidValueException("Trailing backslash in escaped value")
+                throw ProviderException.InvalidValueException("Trailing backslash in escaped value")
             }
             when (val next = value[i + 1]) {
                 '\\' -> {
@@ -139,15 +139,15 @@ internal object NotificationFormat {
                 }
                 'x' -> {
                     if (i + 3 >= value.length) {
-                        throw VfsException.InvalidValueException("Incomplete \\x escape sequence")
+                        throw ProviderException.InvalidValueException("Incomplete \\x escape sequence")
                     }
                     val hex = value.substring(i + 2, i + 4)
                     val code = hex.toIntOrNull(16)
-                        ?: throw VfsException.InvalidValueException("Invalid hex escape: \\x$hex")
+                        ?: throw ProviderException.InvalidValueException("Invalid hex escape: \\x$hex")
                     sb.append(code.toChar())
                     i += 4
                 }
-                else -> throw VfsException.InvalidValueException("Unknown escape sequence: \\$next")
+                else -> throw ProviderException.InvalidValueException("Unknown escape sequence: \\$next")
             }
         }
         return sb.toString()
@@ -332,7 +332,7 @@ class NotificationProvider(
         }
 
         override fun read(): String {
-            throw VfsException.UnsupportedReadException()
+            throw UnsupportedOperationException("Notification events are watch-only")
         }
 
         override fun subscribe(emit: (String) -> Unit): () -> Unit {
@@ -356,7 +356,7 @@ class NotificationProvider(
         }
 
         override fun read(): String {
-            throw VfsException.UnsupportedReadException()
+            throw UnsupportedOperationException("Notification dismiss node is action-only")
         }
 
         override fun action(args: ActionArgs): ActionOutput {
@@ -366,7 +366,7 @@ class NotificationProvider(
                 return ActionOutput.Text("")
             }
             if (!source.dismiss(target)) {
-                throw VfsException.NotificationNotFoundException(target)
+                throw ProviderException.InvalidValueException("No active notification with id: $target")
             }
             return ActionOutput.Text("")
         }
@@ -388,7 +388,7 @@ class NotificationProvider(
         }
 
         override fun read(): String {
-            throw VfsException.UnsupportedReadException()
+            throw UnsupportedOperationException("Notification post node is action-only")
         }
 
         override fun action(args: ActionArgs): ActionOutput {

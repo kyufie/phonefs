@@ -2,6 +2,7 @@ package com.kyufie.phonefs.providers
 
 import com.kyufie.phonefs.vfs.ActionOutput
 import com.kyufie.phonefs.vfs.VfsException
+import com.kyufie.phonefs.vfs.ProviderException
 import com.kyufie.phonefs.vfs.VirtualFileSystem
 import org.junit.Assert.*
 import org.junit.Test
@@ -49,7 +50,7 @@ class CameraProviderTest {
         val out = vfs.action("/camera/back/capture")
         assertArrayEquals(byteArrayOf(0xff.toByte(), 0xd8.toByte(), 0xff.toByte()), (out as ActionOutput.Binary).bytes)
         assertEquals(listOf("0", "1920x1080", "off", 90), src.captureArgs)
-        assertThrows(VfsException.InvalidValueException::class.java) { vfs.action("/camera/back/capture", rawArgs = listOf("resolution=1x1")) }
+        assertThrows(ProviderException.InvalidValueException::class.java) { vfs.action("/camera/back/capture", rawArgs = listOf("resolution=1x1")) }
         vfs.action("/camera/back/capture", rawArgs = listOf("flash=auto", "quality=72"))
         assertEquals(listOf("0", "1920x1080", "auto", 72), src.captureArgs)
     }

@@ -1,5 +1,6 @@
 package com.kyufie.phonefs.vfs
 
+import java.util.concurrent.CancellationException
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.locks.ReentrantLock
@@ -253,8 +254,8 @@ class VirtualFileSystem(
     }
 
     fun isBinary(rawPath: String, cwd: String = "/"): Boolean {
-        val (_, node) = resolveSupportedFile(rawPath, cwd)
-        return node.isBinary
+        val (path, node) = resolveSupportedFile(rawPath, cwd)
+        return withPath(path) { node.isBinary }
     }
 
     fun actionArgs(rawPath: String, cwd: String = "/"): List<ActionArg> {
@@ -507,6 +508,17 @@ class VirtualFileSystem(
         block()
     } catch (e: VfsException) {
         throw e.atPath(path)
+    } catch (e: ProviderException) {
+        throw e.atPath(path)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: InterruptedException) {
+        throw e
+    } catch (e: Exception) {
+        throw ProviderException.FailureException(
+            e.message ?: "Provider operation failed",
+            e
+        ).atPath(path)
     }
 
     companion object {

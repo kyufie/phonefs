@@ -3,6 +3,7 @@ package com.kyufie.phonefs.commands
 import com.kyufie.phonefs.vfs.NodeType
 import com.kyufie.phonefs.vfs.ActionOutput
 import com.kyufie.phonefs.vfs.VfsOperation
+import com.kyufie.phonefs.vfs.ProviderException
 import com.kyufie.phonefs.vfs.VfsException
 import com.kyufie.phonefs.vfs.VirtualFileSystem
 import com.kyufie.phonefs.vfs.WatchStopReason
@@ -92,7 +93,10 @@ class CommandRunner(private val vfs: VirtualFileSystem) {
             }
             result
         } catch (e: VfsException) {
-            stderr.println(e.message ?: "VFS error")
+            stderr.println(e.message)
+            CommandResult(exitCode = 1)
+        } catch (e: ProviderException) {
+            stderr.println(e.message)
             CommandResult(exitCode = 1)
         } catch (_: CancellationException) {
             CommandResult(exitCode = 130)
@@ -147,7 +151,10 @@ class CommandRunner(private val vfs: VirtualFileSystem) {
                     return CommandResult(exitCode = 1)
                 }
             } catch (e: VfsException) {
-                stderr.println(e.message ?: "Error reading files")
+                stderr.println(e.message)
+                return CommandResult(exitCode = 1)
+            } catch (e: ProviderException) {
+                stderr.println(e.message)
                 return CommandResult(exitCode = 1)
             }
         }
@@ -169,7 +176,10 @@ class CommandRunner(private val vfs: VirtualFileSystem) {
                     if (!content.endsWith("\n")) stdout.println()
                 }
             } catch (e: VfsException) {
-                stderr.println(e.message ?: "Error reading $path")
+                stderr.println(e.message)
+                exitCode = 1
+            } catch (e: ProviderException) {
+                stderr.println(e.message)
                 exitCode = 1
             }
         }
@@ -362,7 +372,11 @@ class CommandRunner(private val vfs: VirtualFileSystem) {
         if (context.firstToken == "action" && context.tokenIndex >= 2) {
             val prior = tokenize(lineBeforeCursor.substring(0, context.tokenStart))
             val path = prior.getOrNull(1) ?: return CompletionResult(context.tokenStart, emptyList())
-            val specs = try { vfs.actionArgs(path, cwd) } catch (_: VfsException) { return CompletionResult(context.tokenStart, emptyList()) }
+            val specs = try { vfs.actionArgs(path, cwd) } catch (_: VfsException) {
+                return CompletionResult(context.tokenStart, emptyList())
+            } catch (_: ProviderException) {
+                return CompletionResult(context.tokenStart, emptyList())
+            }
             val eq = context.token.indexOf('=')
             if (eq >= 0) {
                 val spec = specs.firstOrNull { it.name == context.token.substring(0, eq) }
@@ -399,6 +413,8 @@ class CommandRunner(private val vfs: VirtualFileSystem) {
         val entries = try {
             vfs.list(listTarget, cwd)
         } catch (_: VfsException) {
+            return CompletionResult(prefixStart = context.tokenStart, candidates = emptyList())
+        } catch (_: ProviderException) {
             return CompletionResult(prefixStart = context.tokenStart, candidates = emptyList())
         }
 

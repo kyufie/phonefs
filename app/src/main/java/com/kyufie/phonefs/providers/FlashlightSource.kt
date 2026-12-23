@@ -10,7 +10,7 @@ import android.os.Looper
 import com.kyufie.phonefs.vfs.FileNode
 import com.kyufie.phonefs.vfs.StaticFileNode
 import com.kyufie.phonefs.vfs.VfsDriver
-import com.kyufie.phonefs.vfs.VfsException
+import com.kyufie.phonefs.vfs.ProviderException
 import com.kyufie.phonefs.vfs.VfsOperation
 import com.kyufie.phonefs.vfs.VfsRegistry
 import com.kyufie.phonefs.vfs.WritableFileNode
@@ -96,7 +96,7 @@ class AndroidFlashlightSource(private val context: Context) : FlashlightSource {
         } catch (e: CameraAccessException) {
             throw IllegalStateException("Flashlight '$id' is unavailable: ${e.message}", e)
         } catch (e: IllegalArgumentException) {
-            throw VfsException.InvalidValueException("Invalid flashlight '$id': ${e.message}")
+            throw ProviderException.InvalidValueException("Invalid flashlight '$id': ${e.message}")
         }
     }
 
@@ -106,14 +106,14 @@ class AndroidFlashlightSource(private val context: Context) : FlashlightSource {
             return
         }
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
-            throw VfsException.UnsupportedNodeException()
+            throw IllegalStateException("Flashlight strength control is unavailable on this Android version")
         }
         try {
             cameraManager.turnOnTorchWithStrengthLevel(id, strength)
         } catch (e: CameraAccessException) {
             throw IllegalStateException("Flashlight '$id' is unavailable: ${e.message}", e)
         } catch (e: IllegalArgumentException) {
-            throw VfsException.InvalidValueException("Invalid flashlight strength '$strength': ${e.message}")
+            throw ProviderException.InvalidValueException("Invalid flashlight strength '$strength': ${e.message}")
         }
     }
 
