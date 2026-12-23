@@ -70,7 +70,7 @@ def _check_post_watch_dismiss(ctx: SmokeContext) -> None:
         kv_row = _wait_for_id_in_list(ctx, kv_id, present=True)
         assert kv_row is not None
         ctx.assert_eq(kv_row[4], "SmokeKV", "kv notification title")
-        ctx.assert_eq(kv_row[5], "Line1\nLine2", "named notification text")
+        ctx.assert_eq(kv_row[5], r"Line1\nLine2", "named notification text (TSV-escaped)")
 
         ctx.action_node("/notification/dismiss", plain_id)
         _wait_for_id_in_list(ctx, plain_id, present=False)
