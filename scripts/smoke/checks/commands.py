@@ -14,6 +14,7 @@ EXPECTED_ROOT_DIRS = {
     "screen/",
     "sensors/",
     "system/",
+    "tile/",
 }
 
 README_ENTRY_RE = re.compile(r"^([a-zA-Z0-9_.-]+)\s+([r-][w-][o-][x-])\s+(.+)$")

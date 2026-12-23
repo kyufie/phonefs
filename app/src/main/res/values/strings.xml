@@ -57,4 +57,8 @@
     <string name="error_duplicate_key">Key already exists</string>
     <string name="error_duplicate_key_name">Key name already exists</string>
     <string name="error_invalid_key">Invalid key</string>
+    <string name="tile_label_1">PhoneFS 1</string>
+    <string name="tile_label_2">PhoneFS 2</string>
+    <string name="tile_label_3">PhoneFS 3</string>
+    <string name="tile_label_4">PhoneFS 4</string>
 </resources>

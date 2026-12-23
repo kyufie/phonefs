@@ -103,7 +103,8 @@ interface WritableFileNode<T> : FileNode {
     fun writeValue(value: T)
 }
 
-object WriteValidators {
+/** Parsers for written values, throwing [ProviderException.InvalidValueException] on bad input. */
+object ValueParsers {
     fun integer(
         label: String,
         range: IntRange? = null,
@@ -127,6 +128,31 @@ object WriteValidators {
             "false", "0" -> false
             else -> throw ProviderException.InvalidValueException("Invalid $label value '$value': expected 'true' or 'false'")
         }
+    }
+
+    /** Matches one of [choices] by its lowercase [wireName], ignoring the input's case. */
+    fun <T> choice(
+        label: String,
+        choices: List<T>,
+        wireName: (T) -> String
+    ): (String) -> T = { content ->
+        val value = content.trim().lowercase()
+        choices.firstOrNull { wireName(it) == value }
+            ?: throw ProviderException.InvalidValueException(
+                "Invalid $label value '$value': expected one of ${choices.joinToString(", ", transform = wireName)}"
+            )
+    }
+
+    /** A single line of plain text, without its trailing line break. */
+    fun line(label: String, allowBlank: Boolean = false): (String) -> String = { content ->
+        val value = content.trimEnd('\r', '\n')
+        if (value.any { it.isISOControl() }) {
+            throw ProviderException.InvalidValueException("$label must be a single line of plain text")
+        }
+        if (!allowBlank && value.isBlank()) {
+            throw ProviderException.InvalidValueException("$label must not be blank")
+        }
+        value
     }
 }
 

@@ -28,6 +28,7 @@ Once you open the app and start the server, your phone exposes its battery, sens
 - Inspect and tweak your screen
 - Monitor your connections
 - View system info
+- Trigger your own scripts from Quick Settings tiles
 - And more
 
 Almost every folder includes an auto-generated `README` file. Whenever you aren't sure what a file does, whether you can change it or what permission it requires, just run `cat README` in that folder.
@@ -58,6 +59,16 @@ Post or watch notifications:
 action /notification/post "Hello from SSH"
 watch /notification/events
 ```
+
+Set up a Quick Settings tile and wait for taps (add the **PhoneFS 1** tile from your Quick Settings editor first):
+
+```bash
+write /tile/1/label "Desk lamp"
+write /tile/1/icon lightbulb
+watch /tile/1/events
+```
+
+Tapping a tile doesn't change its state, so write `/tile/1/state` (`active` or `inactive`) from your script. Tile settings aren't saved: they reset when the server stops.
 
 See what's available in any folder:
 

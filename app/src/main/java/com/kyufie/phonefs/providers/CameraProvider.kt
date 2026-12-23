@@ -24,7 +24,7 @@ import com.kyufie.phonefs.vfs.VfsOperation
 import com.kyufie.phonefs.vfs.VfsPermissions
 import com.kyufie.phonefs.vfs.VfsRegistry
 import com.kyufie.phonefs.vfs.WritableFileNode
-import com.kyufie.phonefs.vfs.WriteValidators
+import com.kyufie.phonefs.vfs.ValueParsers
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
@@ -359,7 +359,7 @@ class CameraProvider(private val source: CameraSource) : VfsDriver {
             override val capabilities = setOf(VfsOperation.READ, VfsOperation.WRITE, VfsOperation.WATCH)
             override fun isSupported() = unit != null
             override fun read() = "${torch!!.getState(unit!!.id).enabled}\n"
-            override fun validateInput(content: String) = WriteValidators.boolean("enabled")(content)
+            override fun validateInput(content: String) = ValueParsers.boolean("enabled")(content)
             override fun writeValue(value: Boolean) = torch!!.setEnabled(unit!!.id, value)
             override fun subscribe(emit: (String) -> Unit) = torch!!.watchState(unit!!.id) { emit(read()) }
         })
@@ -376,7 +376,7 @@ class CameraProvider(private val source: CameraSource) : VfsDriver {
             override fun isSupported() = adjustable
             override fun requiredPermissions(op: VfsOperation) = permission
             override fun read() = "${torch!!.getState(unit!!.id).strength}\n"
-            override fun validateInput(content: String) = WriteValidators.integer("strength", 0..(unit?.maxStrength ?: 0))(content)
+            override fun validateInput(content: String) = ValueParsers.integer("strength", 0..(unit?.maxStrength ?: 0))(content)
             override fun writeValue(value: Int) = torch!!.setStrength(unit!!.id, value)
             override fun subscribe(emit: (String) -> Unit) = torch!!.watchState(unit!!.id) { emit(read()) }
         })

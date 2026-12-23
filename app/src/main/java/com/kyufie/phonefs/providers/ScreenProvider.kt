@@ -17,7 +17,7 @@ import com.kyufie.phonefs.vfs.VfsPermission
 import com.kyufie.phonefs.vfs.VfsPermissions
 import com.kyufie.phonefs.vfs.VfsRegistry
 import com.kyufie.phonefs.vfs.WritableFileNode
-import com.kyufie.phonefs.vfs.WriteValidators
+import com.kyufie.phonefs.vfs.ValueParsers
 
 enum class BrightnessMode(val wireValue: String) {
     MANUAL("manual"),
@@ -261,7 +261,7 @@ class ScreenProvider(
             writableWatchedNode(
                 doc = "Screen brightness level ($MIN_BRIGHTNESS-$MAX_BRIGHTNESS)",
                 reader = { "${source.getBrightness()}\n" },
-                validator = WriteValidators.integer("brightness", MIN_BRIGHTNESS..MAX_BRIGHTNESS),
+                validator = ValueParsers.integer("brightness", MIN_BRIGHTNESS..MAX_BRIGHTNESS),
                 writer = source::setBrightness,
                 watcher = source::watchBrightness
             )
@@ -272,13 +272,7 @@ class ScreenProvider(
             writableWatchedNode(
                 doc = "Screen brightness mode (manual, auto)",
                 reader = { "${source.getBrightnessMode().wireValue}\n" },
-                validator = { content -> when (val trimmed = content.trim().lowercase()) {
-                        "manual" -> BrightnessMode.MANUAL
-                        "auto" -> BrightnessMode.AUTO
-                        else -> throw ProviderException.InvalidValueException(
-                            "Invalid brightness mode '$trimmed': expected 'manual' or 'auto'"
-                        )
-                    } },
+                validator = ValueParsers.choice("brightness mode", BrightnessMode.entries) { it.wireValue },
                 writer = source::setBrightnessMode,
                 watcher = source::watchBrightnessMode
             )
@@ -289,7 +283,7 @@ class ScreenProvider(
             writableWatchedNode(
                 doc = "Screen off timeout in milliseconds",
                 reader = { "${source.getTimeoutMs()}\n" },
-                validator = WriteValidators.integer("timeout", minimum = 1),
+                validator = ValueParsers.integer("timeout", minimum = 1),
                 writer = source::setTimeoutMs,
                 watcher = source::watchTimeout
             )
@@ -300,7 +294,7 @@ class ScreenProvider(
             writableWatchedNode(
                 doc = "Whether automatic screen rotation is enabled (true/false)",
                 reader = { "${source.getAutoRotate()}\n" },
-                validator = WriteValidators.boolean("auto_rotate"),
+                validator = ValueParsers.boolean("auto_rotate"),
                 writer = source::setAutoRotate,
                 watcher = source::watchAutoRotate
             )
