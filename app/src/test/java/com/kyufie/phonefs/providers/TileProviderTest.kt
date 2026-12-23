@@ -130,13 +130,13 @@ class TileProviderTest {
             hub.click(2)
             hub.click(2)
         }
-        assertEquals(List(2) { "click\t42\tinactive\n" }, own)
+        assertEquals(List(2) { "click\t42\n" }, own)
 
         val all = watch("/tile/events") {
             hub.click(1)
             hub.click(4)
         }
-        assertEquals(listOf("click\t1\t42\tinactive\n", "click\t4\t42\tinactive\n"), all)
+        assertEquals(listOf("click\t1\t42\n", "click\t4\t42\n"), all)
     }
 
     @Test

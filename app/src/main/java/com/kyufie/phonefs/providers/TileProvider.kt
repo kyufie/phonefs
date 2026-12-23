@@ -38,8 +38,7 @@ data class TileConfig(
 
 data class TileClick(
     val slot: Int,
-    val timeMillis: Long,
-    val state: TileState
+    val timeMillis: Long
 )
 
 interface TileSource {
@@ -87,9 +86,8 @@ class TileHub(private val clock: () -> Long = System::currentTimeMillis) : TileS
     /** Reports a tap. Taps are dropped, not queued, when nobody can receive them. */
     fun click(slot: Int) {
         val click = synchronized(this) {
-            val state = configs[slot - 1].state
-            if (!isOnline || state == TileState.UNAVAILABLE) return
-            TileClick(slot, clock(), state)
+            if (!isOnline || configs[slot - 1].state == TileState.UNAVAILABLE) return
+            TileClick(slot, clock())
         }
         clickListeners.forEach { it(click) }
     }
@@ -127,8 +125,8 @@ class TileProvider(
     override fun register(registry: VfsRegistry) {
         registry.registerFile(
             "/tile/events",
-            eventsNode("Taps on any tile as TSV (event, tile, time_ms, state)") { click ->
-                "click\t${click.slot}\t${click.timeMillis}\t${click.state.wireName}\n"
+            eventsNode("Taps on any tile as TSV (event, tile, time_ms)") { click ->
+                "click\t${click.slot}\t${click.timeMillis}\n"
             }
         )
         for (slot in 1..TILE_COUNT) {
@@ -182,8 +180,8 @@ class TileProvider(
         )
         registry.registerFile(
             "$base/events",
-            eventsNode("Taps on this tile as TSV (event, time_ms, state)", slot) { click ->
-                "click\t${click.timeMillis}\t${click.state.wireName}\n"
+            eventsNode("Taps on this tile as TSV (event, time_ms)", slot) { click ->
+                "click\t${click.timeMillis}\n"
             }
         )
     }

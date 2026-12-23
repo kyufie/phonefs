@@ -89,9 +89,9 @@ def _check_click(ctx: SmokeContext) -> None:
             every_out = every.wait(timeout=12.0)
 
     ctx.assert_eq(one_out.exit_code, 0, "/tile/1/events watch exit")
-    ctx.assert_regex(one_out.stdout.rstrip("\n"), r"click\t\d+\tinactive", "/tile/1/events")
+    ctx.assert_regex(one_out.stdout.rstrip("\n"), r"click\t\d+", "/tile/1/events")
     ctx.assert_eq(every_out.exit_code, 0, "/tile/events watch exit")
-    ctx.assert_regex(every_out.stdout.rstrip("\n"), r"click\t1\t\d+\tinactive", "/tile/events")
+    ctx.assert_regex(every_out.stdout.rstrip("\n"), r"click\t1\t\d+", "/tile/events")
     ctx.assert_eq(ctx.read_node("/tile/1/state"), "inactive", "state after tap")
 
 
