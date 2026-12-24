@@ -362,6 +362,8 @@ private fun formatAddKeyError(context: Context, error: Throwable?): String = whe
     is AddKeyException.EmptyKeyException -> context.getString(R.string.error_empty_key)
     is AddKeyException.DuplicateKeyException -> context.getString(R.string.error_duplicate_key)
     is AddKeyException.DuplicateKeyNameException -> context.getString(R.string.error_duplicate_key_name)
+    is AddKeyException.UnsupportedOptionException ->
+        context.getString(R.string.error_unsupported_key_option, error.option)
     else -> {
         val detail = error?.message?.takeIf { it.isNotBlank() }
         if (detail != null) {

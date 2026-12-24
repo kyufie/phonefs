@@ -21,6 +21,10 @@ Once you open the app and start the server, your phone exposes its battery, sens
    ssh -p 2222 localhost cat /battery/capacity
    ```
 
+### Key options
+
+A key line may start with `restrict`, `no-pty`, `no-shell`, `command="..."`, `no-port-forwarding`, `no-agent-forwarding`, `no-X11-forwarding` or `no-user-rc`. Keys with any other option (such as `from=` or `expiry-time=`) are refused, because **phonefs** would not enforce it. Each public key can be added only once.
+
 ## What You Can Do
 
 - Check your battery

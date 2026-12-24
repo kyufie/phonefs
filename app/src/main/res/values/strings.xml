@@ -56,6 +56,7 @@
     <string name="error_empty_key">Key line is empty</string>
     <string name="error_duplicate_key">Key already exists</string>
     <string name="error_duplicate_key_name">Key name already exists</string>
+    <string name="error_unsupported_key_option">Unsupported key option: %1$s</string>
     <string name="error_invalid_key">Invalid key</string>
     <string name="tile_label_1">PhoneFS 1</string>
     <string name="tile_label_2">PhoneFS 2</string>

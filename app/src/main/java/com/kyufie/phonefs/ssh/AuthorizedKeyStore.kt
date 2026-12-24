@@ -26,6 +26,7 @@ sealed class AddKeyException(message: String) : IllegalArgumentException(message
     class EmptyKeyException : AddKeyException("Key line is empty")
     class DuplicateKeyException : AddKeyException("Key already exists")
     class DuplicateKeyNameException : AddKeyException("Key name already exists")
+    class UnsupportedOptionException(val option: String) : AddKeyException("Unsupported key option: $option")
 }
 
 class AuthorizedKeyStore internal constructor(
@@ -73,9 +74,12 @@ class AuthorizedKeyStore internal constructor(
         val sanitizedName = name?.replace("\r", "")?.replace("\n", "")?.trim()?.ifEmpty { null }
         return try {
             val entry = AuthorizedKeyEntry.parseAuthorizedKeyEntry(trimmed)
-            entry.resolvePublicKey(null, PublicKeyEntryResolver.FAILING)
+            val key = entry.resolvePublicKey(null, PublicKeyEntryResolver.FAILING)
+            unsupportedOption(entry)?.let {
+                return Result.failure(AddKeyException.UnsupportedOptionException(it))
+            }
             val existing = getKeyItems()
-            if (existing.any { it.line == trimmed }) {
+            if (existing.any { it.line == trimmed || hasKey(it.line, key) }) {
                 return Result.failure(AddKeyException.DuplicateKeyException())
             }
             if (sanitizedName != null && existing.any { it.name == sanitizedName }) {
@@ -137,23 +141,38 @@ class AuthorizedKeyStore internal constructor(
         session: ServerSession?
     ): Boolean {
         if (key == null || session == null) return false
-        for (line in getKeyLines()) {
-            try {
-                val entry = AuthorizedKeyEntry.parseAuthorizedKeyEntry(line)
-                val authorizedKey = entry.resolvePublicKey(session, PublicKeyEntryResolver.FAILING)
-                if (authorizedKey != null && KeyUtils.compareKeys(authorizedKey, key)) {
-                    session.setAttribute(KEY_RESTRICTIONS_ATTR, parseRestrictions(entry))
-                    return true
-                }
-            } catch (_: Exception) {
-                // Skip malformed or unsupported key entries
-            }
-        }
-        return false
+        // Every entry for this key must be enforceable and agree; otherwise deny,
+        // so that a looser entry can never override a stricter one.
+        val restrictions = getKeyLines()
+            .mapNotNull { line -> parseEntry(line)?.takeIf { matches(it, key, session) } }
+            .map { entry -> if (unsupportedOption(entry) == null) parseRestrictions(entry) else null }
+            .distinct()
+            .singleOrNull() ?: return false
+        session.setAttribute(KEY_RESTRICTIONS_ATTR, restrictions)
+        return true
     }
 
+    private fun parseEntry(line: String): AuthorizedKeyEntry? = try {
+        AuthorizedKeyEntry.parseAuthorizedKeyEntry(line)
+    } catch (_: Exception) {
+        null // Skip malformed entries
+    }
+
+    private fun matches(entry: AuthorizedKeyEntry, key: PublicKey, session: ServerSession?): Boolean = try {
+        val authorizedKey = entry.resolvePublicKey(session, PublicKeyEntryResolver.FAILING)
+        authorizedKey != null && KeyUtils.compareKeys(authorizedKey, key)
+    } catch (_: Exception) {
+        false // Skip unsupported key types
+    }
+
+    private fun hasKey(line: String, key: PublicKey?): Boolean =
+        key != null && parseEntry(line)?.let { matches(it, key, null) } == true
+
+    private fun unsupportedOption(entry: AuthorizedKeyEntry): String? =
+        entry.loginOptions?.keys?.firstOrNull { it.lowercase() !in SUPPORTED_OPTIONS }
+
     private fun parseRestrictions(entry: AuthorizedKeyEntry): KeyRestrictions {
-        val options = entry.loginOptions ?: emptyMap()
+        val options = entry.loginOptions.orEmpty().mapKeys { it.key.lowercase() }
         val restrictAll = options.containsKey("restrict")
         val noPty = options.containsKey("no-pty") || restrictAll
         val forcedCommand = options["command"]
@@ -167,6 +186,12 @@ class AuthorizedKeyStore internal constructor(
 
     companion object {
         private const val NAME_COMMENT_PREFIX = "# name:"
+
+        // Options that are enforced, or that only disable features the server never offers.
+        private val SUPPORTED_OPTIONS = setOf(
+            "restrict", "no-pty", "no-shell", "command",
+            "no-port-forwarding", "no-agent-forwarding", "no-x11-forwarding", "no-user-rc"
+        )
         val KEY_RESTRICTIONS_ATTR = AttributeKey<KeyRestrictions>()
     }
 }
