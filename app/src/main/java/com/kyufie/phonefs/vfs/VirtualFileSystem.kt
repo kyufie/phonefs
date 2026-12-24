@@ -20,6 +20,36 @@ class VirtualFileSystem private constructor(
     fun restrictedTo(scope: AccessScope): VirtualFileSystem =
         VirtualFileSystem(root, permissionChecker, scope)
 
+    /**
+     * Every node except READMEs as `path<TAB>flags`, directories ending in `/`. Flags come from
+     * declared capabilities, so hardware support and Android permissions do not change them.
+     */
+    fun scopeEntries(): List<String> {
+        val entries = mutableListOf<String>()
+        fun visit(directory: DirectoryNode, path: String) {
+            for ((name, child) in directory.entries()) {
+                when (child) {
+                    is DirectoryNode -> {
+                        entries.add("$path$name/\t")
+                        visit(child, "$path$name/")
+                    }
+                    is FileNode -> if (name != README_NAME) {
+                        val flags = child.capabilities.map {
+                            when (it) {
+                                VfsOperation.READ, VfsOperation.WATCH -> 'r'
+                                VfsOperation.WRITE -> 'w'
+                                VfsOperation.ACTION -> 'x'
+                            }
+                        }.toSet()
+                        entries.add("$path$name\t${flags.joinToString("")}")
+                    }
+                }
+            }
+        }
+        visit(root, "/")
+        return entries
+    }
+
     override fun registerFile(path: String, node: FileNode) {
         val segments = normalizeSegments(path)
         require(segments.isNotEmpty()) { "Cannot register a file at root '/'" }

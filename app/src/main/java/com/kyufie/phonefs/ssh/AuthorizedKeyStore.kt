@@ -9,6 +9,7 @@ import org.apache.sshd.common.config.keys.PublicKeyEntryResolver
 import org.apache.sshd.server.auth.pubkey.PublickeyAuthenticator
 import org.apache.sshd.server.session.ServerSession
 import java.io.File
+import java.io.IOException
 import java.security.PublicKey
 
 data class KeyRestrictions(
@@ -29,6 +30,8 @@ sealed class AddKeyException(message: String) : IllegalArgumentException(message
     class DuplicateKeyException : AddKeyException("Key already exists")
     class DuplicateKeyNameException : AddKeyException("Key name already exists")
     class InvalidScopeException : AddKeyException("Invalid phonefs-allow value")
+    class KeyNotFoundException : AddKeyException("Key no longer exists")
+    class AmbiguousOptionException : AddKeyException("Ambiguous option value")
     class UnsupportedOptionException(val option: String) : AddKeyException("Unsupported key option: $option")
 }
 
@@ -69,42 +72,20 @@ class AuthorizedKeyStore internal constructor(
     }
 
     @Synchronized
-    fun addKeyLine(rawLine: String, name: String? = null): Result<Unit> {
-        val trimmed = rawLine.replace("\r", "").replace("\n", "").trim()
-        if (trimmed.isEmpty()) {
-            return Result.failure(AddKeyException.EmptyKeyException())
-        }
-        val sanitizedName = name?.replace("\r", "")?.replace("\n", "")?.trim()?.ifEmpty { null }
-        return try {
-            val entry = AuthorizedKeyEntry.parseAuthorizedKeyEntry(trimmed)
-            val key = entry.resolvePublicKey(null, PublicKeyEntryResolver.FAILING)
-            unsupportedOption(entry)?.let {
-                return Result.failure(AddKeyException.UnsupportedOptionException(it))
-            }
-            if (parseRestrictions(entry) == null) {
-                return Result.failure(AddKeyException.InvalidScopeException())
-            }
-            val existing = getKeyItems()
-            if (existing.any { it.line == trimmed || hasKey(it.line, key) }) {
-                return Result.failure(AddKeyException.DuplicateKeyException())
-            }
-            if (sanitizedName != null && existing.any { it.name == sanitizedName }) {
-                return Result.failure(AddKeyException.DuplicateKeyNameException())
-            }
-            val block = buildString {
-                if (sanitizedName != null) {
-                    append(NAME_COMMENT_PREFIX)
-                    append(sanitizedName)
-                    append('\n')
-                }
-                append(trimmed)
-                append('\n')
-            }
-            keysFile.appendText(block)
-            Result.success(Unit)
-        } catch (e: Exception) {
-            Result.failure(e)
-        }
+    fun addKeyLine(rawLine: String, name: String? = null): Result<Unit> = runCatching {
+        val existing = getKeyItems()
+        write(existing + validate(rawLine, name, existing))
+    }
+
+    /** Replaces the entry for [oldLine] in place. */
+    @Synchronized
+    fun updateKeyLine(oldLine: String, newLine: String, name: String? = null): Result<Unit> = runCatching {
+        val existing = getKeyItems()
+        val index = existing.indexOfFirst { it.line == oldLine.trim() }
+        if (index < 0) throw AddKeyException.KeyNotFoundException()
+        val others = existing.filterIndexed { i, _ -> i != index }
+        val item = validate(newLine, name, others)
+        write(existing.toMutableList().apply { set(index, item) })
     }
 
     @Synchronized
@@ -118,20 +99,45 @@ class AuthorizedKeyStore internal constructor(
         if (remaining.isEmpty()) {
             clearKeys()
         } else {
-            val content = buildString {
-                for ((line1, name) in remaining) {
-                    if (name != null) {
-                        append(NAME_COMMENT_PREFIX)
-                        append(name)
-                        append('\n')
-                    }
-                    append(line1)
-                    append('\n')
-                }
-            }
-            keysFile.writeText(content)
+            write(remaining)
         }
         return true
+    }
+
+    private fun validate(rawLine: String, name: String?, others: List<AuthorizedKeyItem>): AuthorizedKeyItem {
+        val trimmed = rawLine.replace("\r", "").replace("\n", "").trim()
+        if (trimmed.isEmpty()) throw AddKeyException.EmptyKeyException()
+        val sanitizedName = name?.replace("\r", "")?.replace("\n", "")?.trim()?.ifEmpty { null }
+        val entry = AuthorizedKeyEntry.parseAuthorizedKeyEntry(trimmed)
+        val key = entry.resolvePublicKey(null, PublicKeyEntryResolver.FAILING)
+        unsupportedOption(entry)?.let { throw AddKeyException.UnsupportedOptionException(it) }
+        if (parseRestrictions(entry) == null) throw AddKeyException.InvalidScopeException()
+        // What the editor shows must be what the server enforces.
+        val options = entry.loginOptions.orEmpty().mapKeys { it.key.lowercase() }
+        val shown = KeyLine.parse(trimmed)
+        if (listOf("command", SCOPE_OPTION).any { it in options && options[it] != shown.value(it) }) {
+            throw AddKeyException.AmbiguousOptionException()
+        }
+        if (others.any { it.line == trimmed || hasKey(it.line, key) }) {
+            throw AddKeyException.DuplicateKeyException()
+        }
+        if (sanitizedName != null && others.any { it.name == sanitizedName }) {
+            throw AddKeyException.DuplicateKeyNameException()
+        }
+        return AuthorizedKeyItem(trimmed, sanitizedName)
+    }
+
+    /** Replaces the file atomically, since the server process reads it while the UI writes. */
+    private fun write(items: List<AuthorizedKeyItem>) {
+        val content = buildString {
+            for ((line, name) in items) {
+                if (name != null) append(NAME_COMMENT_PREFIX).append(name).append('\n')
+                append(line).append('\n')
+            }
+        }
+        val temp = File(keysFile.path + ".tmp")
+        temp.writeText(content)
+        if (!temp.renameTo(keysFile)) throw IOException("Could not save authorized keys")
     }
 
     @Synchronized

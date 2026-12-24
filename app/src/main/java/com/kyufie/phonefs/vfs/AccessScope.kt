@@ -4,7 +4,7 @@ package com.kyufie.phonefs.vfs
  * The paths and operations a restricted key may use, parsed from `phonefs-allow="r:/battery,rw:/screen"`.
  * Anything not granted is denied. Grants only add up.
  */
-data class AccessScope(private val grants: Set<Grant>) {
+data class AccessScope(val grants: Set<Grant>) {
 
     data class Grant(val segments: List<String>, val flags: Set<Char>)
 
@@ -17,6 +17,14 @@ data class AccessScope(private val grants: Set<Grant>) {
         grant.covers(segments) ||
             (isDirectory && grant.segments.size > segments.size && grant.segments.subList(0, segments.size) == segments)
     }
+
+    /** The option value that [parse] reads back, for a non-empty set of grants. */
+    override fun toString(): String = grants
+        .map { grant ->
+            "rwx".filter { it in grant.flags } + ":/" + grant.segments.joinToString("/")
+        }
+        .sortedBy { it.substringAfter(':') }
+        .joinToString(",")
 
     private fun Grant.covers(path: List<String>): Boolean =
         path.size >= segments.size && path.subList(0, segments.size) == segments

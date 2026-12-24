@@ -1,8 +1,7 @@
 package com.kyufie.phonefs.ui.sections
 
-import android.content.ClipboardManager
-import android.content.Context
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -14,16 +13,18 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Clear
-import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Key
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.MenuDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -36,61 +37,52 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.kyufie.phonefs.R
-import com.kyufie.phonefs.ssh.AddKeyException
 import com.kyufie.phonefs.ssh.AuthorizedKeyItem
 import com.kyufie.phonefs.ui.components.SectionCard
 import kotlinx.coroutines.launch
 
 data class AuthorizedKeysCallbacks(
     val onAddKey: suspend (String, String?) -> Result<Unit>,
-    val onRemoveKey: suspend (AuthorizedKeyItem) -> Boolean
+    val onRemoveKey: suspend (AuthorizedKeyItem) -> Boolean,
+    val onUpdateKey: suspend (AuthorizedKeyItem, String, String?) -> Result<Unit>,
+    val onRequestScopeEntries: () -> Unit,
+    val onRestartServer: () -> Unit
 )
 
 @Composable
 fun AuthorizedKeysCard(
     keys: List<AuthorizedKeyItem>,
     callbacks: AuthorizedKeysCallbacks,
+    onAddClick: () -> Unit,
+    onEditClick: (AuthorizedKeyItem) -> Unit,
+    isServerRunning: Boolean,
     onShowSnackbar: (String) -> Unit
 ) {
-    var showAddDialog by remember { mutableStateOf(false) }
     var keyPendingRemoval by remember { mutableStateOf<AuthorizedKeyItem?>(null) }
     val scope = rememberCoroutineScope()
 
-    val keyAddedMsg = stringResource(R.string.msg_key_added)
     val keyRemovedMsg = stringResource(R.string.msg_key_removed)
 
-    if (showAddDialog) {
-        AddKeyDialog(
-            onAddKey = { rawLine, name ->
-                val result = callbacks.onAddKey(rawLine, name)
-                if (result.isSuccess) {
-                    showAddDialog = false
-                    onShowSnackbar(keyAddedMsg)
-                }
-                result
-            },
-            onDismiss = { showAddDialog = false }
-        )
-    }
-
     keyPendingRemoval?.let { targetKey ->
+        val remove: (Boolean) -> Unit = { restart ->
+            keyPendingRemoval = null
+            scope.launch {
+                if (callbacks.onRemoveKey(targetKey)) {
+                    if (restart) callbacks.onRestartServer()
+                    onShowSnackbar(keyRemovedMsg)
+                }
+            }
+        }
         RemoveKeyConfirmDialog(
             targetKey = targetKey,
-            onConfirm = {
-                keyPendingRemoval = null
-                scope.launch {
-                    if (callbacks.onRemoveKey(targetKey)) {
-                        onShowSnackbar(keyRemovedMsg)
-                    }
-                }
-            },
+            isServerRunning = isServerRunning,
+            onConfirm = remove,
             onDismiss = { keyPendingRemoval = null }
         )
     }
@@ -112,6 +104,7 @@ fun AuthorizedKeysCard(
                     key(keyItem.line) {
                         AuthorizedKeyRow(
                             keyItem = keyItem,
+                            onEdit = { onEditClick(keyItem) },
                             onRemove = { keyPendingRemoval = keyItem }
                         )
                     }
@@ -122,7 +115,7 @@ fun AuthorizedKeysCard(
         Spacer(modifier = Modifier.height(14.dp))
 
         Button(
-            onClick = { showAddDialog = true },
+            onClick = onAddClick,
             modifier = Modifier.fillMaxWidth()
         ) {
             Icon(
@@ -137,135 +130,10 @@ fun AuthorizedKeysCard(
 }
 
 @Composable
-private fun AddKeyDialog(
-    onAddKey: suspend (String, String?) -> Result<Unit>,
-    onDismiss: () -> Unit
-) {
-    var nameInput by remember { mutableStateOf("") }
-    var keyInput by remember { mutableStateOf("") }
-    var errorMessage by remember { mutableStateOf<String?>(null) }
-    var isSubmitting by remember { mutableStateOf(false) }
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-
-    AlertDialog(
-        onDismissRequest = {
-            if (!isSubmitting) onDismiss()
-        },
-        title = { Text(stringResource(R.string.dialog_add_key_title)) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                OutlinedTextField(
-                    value = nameInput,
-                    onValueChange = {
-                        nameInput = it
-                        if (errorMessage != null) errorMessage = null
-                    },
-                    modifier = Modifier.fillMaxWidth(),
-                    label = { Text(stringResource(R.string.hint_key_name)) },
-                    placeholder = { Text(stringResource(R.string.placeholder_key_name)) },
-                    singleLine = true,
-                    trailingIcon = if (nameInput.isNotEmpty()) {
-                        {
-                            IconButton(onClick = {
-                                nameInput = ""
-                                if (errorMessage != null) errorMessage = null
-                            }) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Clear,
-                                    contentDescription = null
-                                )
-                            }
-                        }
-                    } else {
-                        null
-                    },
-                    shape = RoundedCornerShape(16.dp)
-                )
-
-                OutlinedTextField(
-                    value = keyInput,
-                    onValueChange = {
-                        keyInput = it
-                        if (errorMessage != null) errorMessage = null
-                    },
-                    modifier = Modifier.fillMaxWidth(),
-                    label = { Text(stringResource(R.string.hint_public_key)) },
-                    placeholder = { Text(stringResource(R.string.placeholder_public_key)) },
-                    isError = errorMessage != null,
-                    supportingText = errorMessage?.let { msg ->
-                        { Text(msg) }
-                    },
-                    trailingIcon = {
-                        if (keyInput.isNotEmpty()) {
-                            IconButton(onClick = {
-                                keyInput = ""
-                                if (errorMessage != null) errorMessage = null
-                            }) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Clear,
-                                    contentDescription = null
-                                )
-                            }
-                        } else {
-                            IconButton(onClick = {
-                                val clipboard = context.getSystemService(ClipboardManager::class.java)
-                                val clipText = clipboard?.primaryClip
-                                    ?.takeIf { it.itemCount > 0 }
-                                    ?.getItemAt(0)
-                                    ?.coerceToText(context)
-                                    ?.toString()
-                                if (!clipText.isNullOrBlank()) {
-                                    keyInput = clipText
-                                    if (errorMessage != null) errorMessage = null
-                                }
-                            }) {
-                                Icon(
-                                    imageVector = Icons.Rounded.ContentPaste,
-                                    contentDescription = stringResource(R.string.action_paste_key)
-                                )
-                            }
-                        }
-                    },
-                    minLines = 3,
-                    maxLines = 4,
-                    shape = RoundedCornerShape(16.dp)
-                )
-            }
-        },
-        confirmButton = {
-            TextButton(
-                onClick = {
-                    if (isSubmitting) return@TextButton
-                    scope.launch {
-                        isSubmitting = true
-                        val result = onAddKey(keyInput, nameInput)
-                        isSubmitting = false
-                        if (result.isFailure) {
-                            errorMessage = formatAddKeyError(context, result.exceptionOrNull())
-                        }
-                    }
-                },
-                enabled = keyInput.isNotBlank() && !isSubmitting
-            ) {
-                Text(stringResource(R.string.action_add))
-            }
-        },
-        dismissButton = {
-            TextButton(
-                onClick = onDismiss,
-                enabled = !isSubmitting
-            ) {
-                Text(stringResource(R.string.action_cancel))
-            }
-        }
-    )
-}
-
-@Composable
 private fun RemoveKeyConfirmDialog(
     targetKey: AuthorizedKeyItem,
-    onConfirm: () -> Unit,
+    isServerRunning: Boolean,
+    onConfirm: (restart: Boolean) -> Unit,
     onDismiss: () -> Unit
 ) {
     AlertDialog(
@@ -274,6 +142,7 @@ private fun RemoveKeyConfirmDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(stringResource(R.string.dialog_remove_key_message))
+                if (isServerRunning) Text(stringResource(R.string.dialog_restart_message))
                 if (targetKey.name != null) {
                     Text(
                         text = targetKey.name,
@@ -291,9 +160,11 @@ private fun RemoveKeyConfirmDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = onConfirm) {
+            TextButton(onClick = { onConfirm(isServerRunning) }) {
                 Text(
-                    text = stringResource(R.string.action_confirm_remove),
+                    text = stringResource(
+                        if (isServerRunning) R.string.action_remove_restart else R.string.action_confirm_remove
+                    ),
                     color = MaterialTheme.colorScheme.error
                 )
             }
@@ -302,6 +173,11 @@ private fun RemoveKeyConfirmDialog(
             TextButton(onClick = onDismiss) {
                 Text(stringResource(R.string.action_cancel))
             }
+            if (isServerRunning) {
+                TextButton(onClick = { onConfirm(false) }) {
+                    Text(stringResource(R.string.action_remove_only))
+                }
+            }
         }
     )
 }
@@ -309,6 +185,7 @@ private fun RemoveKeyConfirmDialog(
 @Composable
 private fun AuthorizedKeyRow(
     keyItem: AuthorizedKeyItem,
+    onEdit: () -> Unit,
     onRemove: () -> Unit
 ) {
     Surface(
@@ -347,30 +224,41 @@ private fun AuthorizedKeyRow(
                     overflow = TextOverflow.Ellipsis
                 )
             }
-            IconButton(onClick = onRemove) {
-                Icon(
-                    imageVector = Icons.Rounded.DeleteOutline,
-                    contentDescription = stringResource(R.string.action_remove_key),
-                    tint = MaterialTheme.colorScheme.error
-                )
+            var isMenuOpen by remember { mutableStateOf(false) }
+            Box {
+                IconButton(onClick = { isMenuOpen = true }) {
+                    Icon(
+                        imageVector = Icons.Rounded.MoreVert,
+                        contentDescription = stringResource(R.string.action_more_options)
+                    )
+                }
+                DropdownMenu(
+                    expanded = isMenuOpen,
+                    onDismissRequest = { isMenuOpen = false },
+                    shape = RoundedCornerShape(12.dp)
+                ) {
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.action_edit_key)) },
+                        leadingIcon = { Icon(Icons.Rounded.Edit, contentDescription = null) },
+                        onClick = {
+                            isMenuOpen = false
+                            onEdit()
+                        }
+                    )
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.action_remove_key)) },
+                        leadingIcon = { Icon(Icons.Rounded.DeleteOutline, contentDescription = null) },
+                        colors = MenuDefaults.itemColors(
+                            textColor = MaterialTheme.colorScheme.error,
+                            leadingIconColor = MaterialTheme.colorScheme.error
+                        ),
+                        onClick = {
+                            isMenuOpen = false
+                            onRemove()
+                        }
+                    )
+                }
             }
-        }
-    }
-}
-
-private fun formatAddKeyError(context: Context, error: Throwable?): String = when (error) {
-    is AddKeyException.EmptyKeyException -> context.getString(R.string.error_empty_key)
-    is AddKeyException.DuplicateKeyException -> context.getString(R.string.error_duplicate_key)
-    is AddKeyException.DuplicateKeyNameException -> context.getString(R.string.error_duplicate_key_name)
-    is AddKeyException.InvalidScopeException -> context.getString(R.string.error_invalid_key_scope)
-    is AddKeyException.UnsupportedOptionException ->
-        context.getString(R.string.error_unsupported_key_option, error.option)
-    else -> {
-        val detail = error?.message?.takeIf { it.isNotBlank() }
-        if (detail != null) {
-            context.getString(R.string.msg_invalid_key, detail)
-        } else {
-            context.getString(R.string.error_invalid_key)
         }
     }
 }

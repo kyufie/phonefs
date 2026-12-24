@@ -44,7 +44,7 @@
     <string name="action_add_key">Add Key</string>
     <string name="action_add">Add</string>
     <string name="action_paste_key">Paste key</string>
-    <string name="action_remove_key">Remove key</string>
+    <string name="action_remove_key">Remove</string>
     <string name="dialog_remove_key_title">Remove authorized key?</string>
     <string name="dialog_remove_key_message">Clients using this key will no longer be able to connect over SSH.</string>
     <string name="action_confirm_remove">Remove</string>
@@ -63,4 +63,28 @@
     <string name="tile_label_2">PhoneFS 2</string>
     <string name="tile_label_3">PhoneFS 3</string>
     <string name="tile_label_4">PhoneFS 4</string>
+    <string name="msg_key_saved">Key saved</string>
+    <string name="action_edit_key">Edit</string>
+    <string name="dialog_edit_key_title">Edit Key</string>
+    <string name="action_save">Save</string>
+    <string name="action_save_only">Save only</string>
+    <string name="action_save_restart">Save and restart</string>
+    <string name="action_remove_only">Remove only</string>
+    <string name="action_remove_restart">Remove and restart</string>
+    <string name="dialog_restart_title">Restart the server?</string>
+    <string name="dialog_restart_message">Restarting disconnects all clients. Open sessions keep their old access until they disconnect.</string>
+    <string name="section_advanced_options">Advanced options</string>
+    <string name="option_shell">Allow interactive shell</string>
+    <string name="option_forced_command">Forced command</string>
+    <string name="option_forced_command_help">It runs instead of any command sent by the client. This disables the shell.</string>
+    <string name="option_limit_paths">Limit access to paths</string>
+    <string name="scope_help">r: read and watch, w: write, x: action</string>
+    <string name="scope_loading">Loading paths…</string>
+    <string name="scope_other_grants">Other grants</string>
+    <string name="action_remove_grant">Remove grant</string>
+    <string name="error_command_quote">The forced command can’t contain double quotes. Use single quotes instead.</string>
+    <string name="error_empty_scope">Select at least one path, or turn off the path limit.</string>
+    <string name="error_key_not_found">Key no longer exists</string>
+    <string name="error_ambiguous_option">An option value can’t be read unambiguously. Check its quotes.</string>
+    <string name="action_more_options">More options</string>
 </resources>

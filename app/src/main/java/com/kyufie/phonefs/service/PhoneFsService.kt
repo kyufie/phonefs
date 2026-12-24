@@ -58,6 +58,7 @@ class PhoneFsService : Service() {
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(1))
     private var sshServer: PhoneFsSshServer? = null
+    private var vfs: VirtualFileSystem? = null
     private val clients = CopyOnWriteArraySet<Messenger>()
     private val incomingMessenger = Messenger(
         Handler(Looper.getMainLooper()) { msg ->
@@ -81,6 +82,10 @@ class PhoneFsService : Service() {
                     stopServer()
                     true
                 }
+                MSG_GET_SCOPE_ENTRIES -> {
+                    msg.replyTo?.let { sendScopeEntries(it) }
+                    true
+                }
                 else -> false
             }
         }
@@ -91,9 +96,10 @@ class PhoneFsService : Service() {
         createNotificationChannel()
     }
 
-    private fun ensureSshServer(): PhoneFsSshServer {
-        sshServer?.let { return it }
-        val vfs = VirtualFileSystem(
+    @Synchronized
+    private fun ensureVfs(): VirtualFileSystem {
+        vfs?.let { return it }
+        return VirtualFileSystem(
             drivers = listOf(
                 BatteryProvider(applicationContext),
                 SensorDriver(applicationContext),
@@ -109,7 +115,26 @@ class PhoneFsService : Service() {
                 TileProvider(subtitleSupported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q)
             ),
             permissionChecker = AppPermissionRegistry.checker(applicationContext)
-        )
+        ).also { vfs = it }
+    }
+
+    private fun sendScopeEntries(client: Messenger) {
+        serviceScope.launch {
+            val entries = ensureVfs().scopeEntries()
+            val msg = Message.obtain(null, MSG_SCOPE_ENTRIES).apply {
+                data = Bundle().apply { putStringArrayList(KEY_SCOPE_ENTRIES, ArrayList(entries)) }
+            }
+            try {
+                client.send(msg)
+            } catch (_: RemoteException) {
+                clients.remove(client)
+            }
+        }
+    }
+
+    private fun ensureSshServer(): PhoneFsSshServer {
+        sshServer?.let { return it }
+        val vfs = ensureVfs()
         val commandRunner = CommandRunner(vfs)
         val keyStore = AuthorizedKeyStore(applicationContext)
         return PhoneFsSshServer(
@@ -176,6 +201,7 @@ class PhoneFsService : Service() {
             try {
                 sshServer?.stop()
                 sshServer = null
+                vfs = null
             } finally {
                 updateState(
                     running = false,
@@ -199,6 +225,7 @@ class PhoneFsService : Service() {
             try {
                 sshServer?.stop()
                 sshServer = null
+                vfs = null
             } finally {
                 updateState(
                     running = false,
@@ -394,6 +421,9 @@ class PhoneFsService : Service() {
         const val MSG_CLEAR_ERROR = 3
         const val MSG_STATUS_UPDATE = 4
         const val MSG_STOP_SERVER = 5
+        const val MSG_GET_SCOPE_ENTRIES = 6
+        const val MSG_SCOPE_ENTRIES = 7
+        const val KEY_SCOPE_ENTRIES = "scope_entries"
 
         private const val CHANNEL_ID = "phonefs_ssh_channel"
         private const val NOTIFICATION_ID = 1001

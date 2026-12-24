@@ -173,6 +173,23 @@ class AuthorizedKeyStoreTest {
         assertTrue(store.addKeyLine("restrict,phonefs-allow=\"r:/battery,x:/camera\" ssh-ed25519 $KEY").isSuccess)
     }
 
+    @Test
+    fun `update a key in place`() = withStore { store, _ ->
+        val first = "ssh-ed25519 $KEY a"
+        val second = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGQ1agTtn9KxENpRtyoMP3PONnyCUVuvvRl5PJsGaj7E b"
+        store.addKeyLine(first, "A").getOrThrow()
+        store.addKeyLine(second, "B").getOrThrow()
+
+        val edited = "command=\"cat '/a b'\",phonefs-allow=\"r:/a,w:/b\" $first"
+        store.updateKeyLine(first, edited, "A").getOrThrow()
+        assertEquals(listOf(AuthorizedKeyItem(edited, "A"), AuthorizedKeyItem(second, "B")), store.getKeyItems())
+
+        assertTrue(store.updateKeyLine(edited, second, "A").exceptionOrNull() is AddKeyException.DuplicateKeyException)
+        assertTrue(store.updateKeyLine(edited, edited, "B").exceptionOrNull() is AddKeyException.DuplicateKeyNameException)
+        assertTrue(store.updateKeyLine(first, first).exceptionOrNull() is AddKeyException.KeyNotFoundException)
+        assertTrue(store.addKeyLine("command=\"echo \"x\"\" $second").isFailure)
+    }
+
     private fun withStore(block: (AuthorizedKeyStore, File) -> Unit) {
         OsUtils.setAndroid(true)
         val tempDir = Files.createTempDirectory("phonefs-keys").toFile()

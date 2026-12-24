@@ -2,6 +2,12 @@ package com.kyufie.phonefs.ui
 
 import android.content.pm.PackageManager
 import android.os.Build
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedContentTransitionScope
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -9,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -19,8 +26,11 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
@@ -31,6 +41,7 @@ import com.kyufie.phonefs.R
 import com.kyufie.phonefs.ssh.AuthorizedKeyItem
 import com.kyufie.phonefs.ui.sections.AuthorizedKeysCallbacks
 import com.kyufie.phonefs.ui.sections.AuthorizedKeysCard
+import com.kyufie.phonefs.ui.sections.KeyEditorScreen
 import com.kyufie.phonefs.ui.sections.PermissionItemUi
 import com.kyufie.phonefs.ui.sections.PermissionsCard
 import com.kyufie.phonefs.ui.sections.serverstatus.ServerCallbacks
@@ -47,6 +58,7 @@ fun MainScreen(
     onPermissionClick: (PermissionItemUi) -> Unit,
     authorizedKeys: List<AuthorizedKeyItem>,
     authorizedKeysCallbacks: AuthorizedKeysCallbacks,
+    scopeEntries: List<String>,
     serverError: String? = null,
     onDismissServerError: () -> Unit = {}
 ) {
@@ -84,62 +96,122 @@ fun MainScreen(
         }
     }
 
-    Scaffold(
-        modifier = Modifier
-            .fillMaxSize()
-            .nestedScroll(scrollBehavior.nestedScrollConnection),
-        topBar = {
-            TopAppBar(
-                title = {
-                    Column {
-                        Text(
-                            text = stringResource(R.string.app_name),
-                            style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        if (appVersion.isNotEmpty()) {
-                            Text(
-                                text = appVersion,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-                },
-                scrollBehavior = scrollBehavior
-            )
+    // Declared outside the transition so that the page keeps its scroll position.
+    val listState = rememberLazyListState()
+    var page by remember { mutableStateOf<Page>(Page.Main) }
+
+    AnimatedContent(
+        targetState = page,
+        transitionSpec = {
+            // The editor comes in from the end side and leaves the same way.
+            val direction = if (targetState == Page.Main) {
+                AnimatedContentTransitionScope.SlideDirection.End
+            } else {
+                AnimatedContentTransitionScope.SlideDirection.Start
+            }
+            (slideIntoContainer(direction, tween(300), initialOffset = { it / 4 }) + fadeIn(tween(300)))
+                .togetherWith(
+                    slideOutOfContainer(direction, tween(300), targetOffset = { it / 4 }) + fadeOut(tween(150))
+                )
         },
-        snackbarHost = { SnackbarHost(hostState = snackbarHostState) }
-    ) { innerPadding ->
-        LazyColumn(
+        label = "page"
+    ) { current ->
+        if (current != Page.Main) {
+            val original = (current as? Page.Edit)?.key
+            val savedMessage = stringResource(
+                if (original == null) R.string.msg_key_added else R.string.msg_key_saved
+            )
+            val close = { page = Page.Main }
+            LaunchedEffect(Unit) { authorizedKeysCallbacks.onRequestScopeEntries() }
+            KeyEditorScreen(
+                original = original,
+                scopeEntries = scopeEntries,
+                isServerRunning = serverState.isRunning,
+                onSave = { line, name, restart ->
+                    val result = if (original == null) {
+                        authorizedKeysCallbacks.onAddKey(line, name)
+                    } else {
+                        authorizedKeysCallbacks.onUpdateKey(original, line, name)
+                    }
+                    if (result.isSuccess) {
+                        close()
+                        if (restart) authorizedKeysCallbacks.onRestartServer()
+                        showSnackbar(savedMessage)
+                    }
+                    result
+                },
+                onDismiss = close
+            )
+            return@AnimatedContent
+        }
+
+        Scaffold(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(innerPadding)
-                .imePadding(),
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
-        ) {
-            item(key = "server") {
-                ServerStatusCard(
-                    state = serverState,
-                    callbacks = serverCallbacks
+                .nestedScroll(scrollBehavior.nestedScrollConnection),
+            topBar = {
+                TopAppBar(
+                    title = {
+                        Column {
+                            Text(
+                                text = stringResource(R.string.app_name),
+                                style = MaterialTheme.typography.titleLarge,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            if (appVersion.isNotEmpty()) {
+                                Text(
+                                    text = appVersion,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    },
+                    scrollBehavior = scrollBehavior
                 )
-            }
+            },
+            snackbarHost = { SnackbarHost(hostState = snackbarHostState) }
+        ) { innerPadding ->
+            LazyColumn(
+                state = listState,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding)
+                    .imePadding(),
+                contentPadding = PaddingValues(16.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
+                item(key = "server") {
+                    ServerStatusCard(
+                        state = serverState,
+                        callbacks = serverCallbacks
+                    )
+                }
 
-            item(key = "keys") {
-                AuthorizedKeysCard(
-                    keys = authorizedKeys,
-                    callbacks = authorizedKeysCallbacks,
-                    onShowSnackbar = showSnackbar
-                )
-            }
+                item(key = "keys") {
+                    AuthorizedKeysCard(
+                        keys = authorizedKeys,
+                        callbacks = authorizedKeysCallbacks,
+                        onAddClick = { page = Page.Add },
+                        onEditClick = { page = Page.Edit(it) },
+                        isServerRunning = serverState.isRunning,
+                        onShowSnackbar = showSnackbar
+                    )
+                }
 
-            item(key = "permissions") {
-                PermissionsCard(
-                    permissions = permissions,
-                    onPermissionClick = onPermissionClick
-                )
+                item(key = "permissions") {
+                    PermissionsCard(
+                        permissions = permissions,
+                        onPermissionClick = onPermissionClick
+                    )
+                }
             }
         }
     }
+}
+
+private sealed interface Page {
+    data object Main : Page
+    data object Add : Page
+    data class Edit(val key: AuthorizedKeyItem) : Page
 }

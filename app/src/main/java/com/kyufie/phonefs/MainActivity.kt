@@ -49,12 +49,22 @@ class MainActivity : ComponentActivity() {
     private var permissionItems by mutableStateOf<List<PermissionItemUi>>(emptyList())
     private var authorizedKeys by mutableStateOf<List<AuthorizedKeyItem>>(emptyList())
 
+    private var scopeEntries by mutableStateOf<List<String>>(emptyList())
+    private var isRestartPending = false
+
     private var serviceMessenger: Messenger? = null
     private var isServiceBound = false
     private val clientMessenger = Messenger(
         Handler(Looper.getMainLooper()) { msg ->
             if (msg.what == PhoneFsService.MSG_STATUS_UPDATE) {
                 serviceStatus = PhoneFsService.ServiceStatus.fromBundle(msg.data)
+                if (isRestartPending && !serviceStatus.running && !serviceStatus.isTransitioning) {
+                    isRestartPending = false
+                    startPhoneFsService()
+                }
+                true
+            } else if (msg.what == PhoneFsService.MSG_SCOPE_ENTRIES) {
+                scopeEntries = msg.data.getStringArrayList(PhoneFsService.KEY_SCOPE_ENTRIES).orEmpty()
                 true
             } else {
                 false
@@ -138,6 +148,21 @@ class MainActivity : ComponentActivity() {
                         }
                         authorizedKeys = items
                         removed
+                    },
+                    onUpdateKey = { keyItem, rawLine, name ->
+                        val (result, items) = withContext(Dispatchers.IO) {
+                            val updateResult = keyStore.updateKeyLine(keyItem.line, rawLine, name)
+                            updateResult to keyStore.getKeyItems()
+                        }
+                        authorizedKeys = items
+                        result
+                    },
+                    onRequestScopeEntries = {
+                        sendServiceMessage(PhoneFsService.MSG_GET_SCOPE_ENTRIES, includeReplyTo = true)
+                    },
+                    onRestartServer = {
+                        isRestartPending = true
+                        stopPhoneFsService()
                     }
                 )
             }
@@ -161,6 +186,7 @@ class MainActivity : ComponentActivity() {
                     permissions = permissionItems,
                     onPermissionClick = onPermissionClick,
                     authorizedKeys = authorizedKeys,
+                    scopeEntries = scopeEntries,
                     authorizedKeysCallbacks = authorizedKeysCallbacks
                 )
             }
