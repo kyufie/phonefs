@@ -233,13 +233,12 @@ internal fun KeyEditorScreen(
                             }
                         }
                     },
-                    minLines = 3,
                     maxLines = 4
                 )
             }
             item {
                 Row(
-                    modifier = Modifier.fillMaxWidth().clickable { advanced = !advanced }.padding(vertical = 12.dp),
+                    modifier = Modifier.fillMaxWidth().clickable { advanced = !advanced }.padding(vertical = 12.dp, horizontal = 5.dp),
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Text(stringResource(R.string.section_advanced_options))
@@ -250,14 +249,6 @@ internal fun KeyEditorScreen(
                 }
             }
             if (!advanced) return@LazyColumn
-            item {
-                SwitchRow(
-                    label = stringResource(R.string.option_shell),
-                    checked = command.isBlank() && !options.shellDisabled,
-                    enabled = command.isBlank(),
-                    onChange = { options = options.withShell(it) }
-                )
-            }
             item {
                 OutlinedTextField(
                     shape = FieldShape,
@@ -273,15 +264,27 @@ internal fun KeyEditorScreen(
                 )
             }
             item {
-                SwitchRow(
-                    label = stringResource(R.string.option_limit_paths),
-                    checked = limited,
-                    enabled = true,
-                    onChange = {
-                        limited = it
-                        error = null
-                    }
-                )
+                Row (modifier = Modifier.padding(horizontal = 5.dp)) {
+                    SwitchRow(
+                        label = stringResource(R.string.option_shell),
+                        checked = command.isBlank() && !options.shellDisabled,
+                        enabled = command.isBlank(),
+                        onChange = { options = options.withShell(it) },
+                    )
+                }
+            }
+            item {
+                Row (modifier = Modifier.padding(horizontal = 5.dp)) {
+                    SwitchRow(
+                        label = stringResource(R.string.option_limit_paths),
+                        checked = limited,
+                        enabled = true,
+                        onChange = {
+                            limited = it
+                            error = null
+                        }
+                    )
+                }
             }
             if (limited) {
                 scopeItems(
