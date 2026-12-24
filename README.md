@@ -27,6 +27,7 @@ Once you open the app and start the server, your phone exposes its battery, sens
 - Read hardware sensors
 - Inspect and tweak your screen
 - Monitor your connections
+- See what's playing and control playback
 - View system info
 - Trigger your own scripts from Quick Settings tiles
 - And more
@@ -58,6 +59,14 @@ Post or watch notifications:
 ```bash
 action /notification/post "Hello from SSH"
 watch /notification/events
+```
+
+Pause the music or jump to 1:30 (requires Notification Access):
+
+```bash
+cat /media/title /media/artist
+action /media/control pause
+write /media/position_ms 90000
 ```
 
 Set up a Quick Settings tile and wait for taps (add the **PhoneFS 1** tile from your Quick Settings editor first):

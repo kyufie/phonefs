@@ -25,6 +25,7 @@ import com.kyufie.phonefs.providers.BatteryProvider
 import com.kyufie.phonefs.providers.BluetoothProvider
 import com.kyufie.phonefs.providers.CellularProvider
 import com.kyufie.phonefs.providers.ConnectivityProvider
+import com.kyufie.phonefs.providers.MediaProvider
 import com.kyufie.phonefs.providers.CameraProvider
 import com.kyufie.phonefs.providers.NotificationProvider
 import com.kyufie.phonefs.providers.ScreenProvider
@@ -104,6 +105,7 @@ class PhoneFsService : Service() {
                 CellularProvider(applicationContext),
                 NotificationProvider(applicationContext),
                 CameraProvider(applicationContext),
+                MediaProvider(applicationContext),
                 TileProvider(subtitleSupported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q)
             ),
             permissionChecker = AppPermissionRegistry.checker(applicationContext)

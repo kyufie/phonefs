@@ -40,7 +40,7 @@ object VfsPermissions {
     )
     val NOTIFICATION_LISTENER = VfsPermission(
         id = "notification_listener",
-        description = "Read and dismiss device notifications"
+        description = "Read and dismiss device notifications, and control media playback"
     )
     val POST_NOTIFICATIONS = VfsPermission(
         id = "post_notifications",
