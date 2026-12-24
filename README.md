@@ -1,8 +1,8 @@
 # phonefs
 
-**phonefs** gives you a sysfs-style way to inspect and control your Android phone from your computer (or locally if you prefer). It uses SSH, so you get auth and encryption for free and most information can be `cat`-ed or `watch`-ed without additional parsing.
+**phonefs** gives you a sysfs-style way to inspect and control your Android phone from your computer (or locally if you prefer). It uses SSH, so you get auth and encryption for free and most information can be read without additional parsing.
 
-Once you open the app and start the server, your phone exposes its battery, sensors, network status, cameras, and flash controls as files and folders over SSH. Photos can be captured with the `action` command and saved as JPEG output.
+Once you open the app and start the server, your phone exposes its battery, sensors, network status, etc. as files and folders over SSH. You can read, write, watch them for changes.
 
 ## Getting Started
 
@@ -42,7 +42,7 @@ Check your battery level and status:
 cat /battery/capacity /battery/status
 ```
 
-Watch your light sensor for changes (press `Ctrl+C` to stop, or use `-1` to wait for a single change):
+Watch your light sensor for changes:
 
 ```bash
 watch /sensors/light/default/value
@@ -76,8 +76,6 @@ write /tile/1/label "Desk lamp"
 write /tile/1/icon lightbulb
 watch /tile/1/events
 ```
-
-Tapping a tile doesn't change its state, so write `/tile/1/state` (`active` or `inactive`) from your script. Tile settings aren't saved: they reset when the server stops.
 
 See what's available in any folder:
 
