@@ -65,8 +65,9 @@ class ExecCommandFactory(
 
             val supportsColor = env.supportsColor()
 
+            val runner = commandRunner.restrictedTo(restrictions?.scope)
             runningTask = executor.submit {
-                val result = commandRunner.execute(
+                val result = runner.execute(
                     rawLine = effectiveCommand,
                     cwd = "/",
                     isShell = false,

@@ -164,6 +164,15 @@ class AuthorizedKeyStoreTest {
         assertFalse(login(plain, "from=\"10.0.0.1\" $plain"))
     }
 
+    @Test
+    fun `reject malformed scope when adding and at login`() = withStore { store, file ->
+        for (option in listOf("phonefs-allow", "phonefs-allow=\"\"", "phonefs-allow=\"battery\"")) {
+            val result = store.addKeyLine("$option ssh-ed25519 $KEY")
+            assertTrue(option, result.exceptionOrNull() is AddKeyException.InvalidScopeException)
+        }
+        assertTrue(store.addKeyLine("restrict,phonefs-allow=\"r:/battery,x:/camera\" ssh-ed25519 $KEY").isSuccess)
+    }
+
     private fun withStore(block: (AuthorizedKeyStore, File) -> Unit) {
         OsUtils.setAndroid(true)
         val tempDir = Files.createTempDirectory("phonefs-keys").toFile()

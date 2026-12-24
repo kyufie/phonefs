@@ -31,6 +31,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--port", type=int, default=2222, help="SSH port (default: 2222)")
     parser.add_argument("--user", default="phonefs", help="SSH username (default: phonefs)")
     parser.add_argument("-i", "--identity", default=None, help="Path to SSH private key")
+    parser.add_argument(
+        "--scoped-identity",
+        default=None,
+        help='Private key authorized with phonefs-allow="r:/battery", for the scope suite',
+    )
     parser.add_argument("--adb-serial", default=None, help="Target adb device/emulator serial")
     parser.add_argument(
         "--setup-adb",
@@ -107,7 +112,13 @@ def main(argv: list[str] | None = None) -> int:
                 f"authorized key configured, and `adb forward tcp:{args.port} tcp:{args.port}` enabled."
             )
 
+        scoped_ssh = None
+        if args.scoped_identity:
+            scoped_ssh = SshClient(host=args.host, port=args.port, user=args.user, identity=args.scoped_identity)
+            scoped_ssh.open()
+
         ctx = SmokeContext(
+            scoped_ssh=scoped_ssh,
             ssh=ssh,
             adb=adb,
             readonly=args.readonly,
@@ -118,6 +129,9 @@ def main(argv: list[str] | None = None) -> int:
 
         for suite in selected:
             suite.run(ctx)
+
+        if scoped_ssh is not None:
+            scoped_ssh.close()
 
         return print_summary(ctx.records, time.monotonic() - start)
 

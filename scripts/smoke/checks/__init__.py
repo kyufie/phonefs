@@ -12,6 +12,7 @@ from smoke.checks import (
     media,
     camera,
     notification,
+    scope,
     screen,
     sensors,
     system,
@@ -21,6 +22,7 @@ from smoke.checks import (
 
 ALL_SUITES: list[ProviderSuite] = [
     commands.SUITE,
+    scope.SUITE,
     battery.SUITE,
     system.SUITE,
     screen.SUITE,

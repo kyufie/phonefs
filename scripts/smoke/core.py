@@ -172,7 +172,7 @@ class SshClient:
             f"UserKnownHostsFile={self._known_hosts}",
         ]
         if self.identity:
-            args.extend(["-i", self.identity])
+            args.extend(["-i", self.identity, "-o", "IdentitiesOnly=yes"])
         if with_control and self._control_path:
             args.extend(
                 [
@@ -263,8 +263,10 @@ class SmokeContext:
         strict_hardware: bool = False,
         adb_triggers: bool = False,
         verbose: bool = False,
+        scoped_ssh: SshClient | None = None,
     ) -> None:
         self.ssh = ssh
+        self.scoped_ssh = scoped_ssh
         self.adb = adb
         self.readonly = readonly
         self.strict_hardware = strict_hardware

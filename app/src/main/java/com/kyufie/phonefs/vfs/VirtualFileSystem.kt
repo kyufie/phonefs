@@ -2,17 +2,23 @@ package com.kyufie.phonefs.vfs
 
 import java.util.concurrent.CancellationException
 
-class VirtualFileSystem(
-    drivers: List<VfsDriver> = emptyList(),
-    private val permissionChecker: PermissionChecker = PermissionChecker { true }
+class VirtualFileSystem private constructor(
+    private val root: DirectoryNode,
+    private val permissionChecker: PermissionChecker,
+    private val scope: AccessScope?
 ) : VfsRegistry {
 
-    private val root = DirectoryNode()
-
-    init {
+    constructor(
+        drivers: List<VfsDriver> = emptyList(),
+        permissionChecker: PermissionChecker = PermissionChecker { true }
+    ) : this(DirectoryNode(), permissionChecker, null) {
         drivers.forEach { it.register(this) }
         VfsReadmeRenderer.generateReadmes(root)
     }
+
+    /** A view of the same tree limited to [scope]. */
+    fun restrictedTo(scope: AccessScope): VirtualFileSystem =
+        VirtualFileSystem(root, permissionChecker, scope)
 
     override fun registerFile(path: String, node: FileNode) {
         val segments = normalizeSegments(path)
@@ -73,11 +79,15 @@ class VirtualFileSystem(
         if (node !is DirectoryNode) {
             throw VfsException.NotADirectoryException().atPath(formatPath(segments))
         }
-        return node.entries().map { (name, child) ->
+        val visible = node.entries().filter { (name, child) ->
+            isVisible(segments + name, child is DirectoryNode)
+        }
+        return visible.map { (name, child) ->
             when (child) {
                 is DirectoryNode -> VfsEntry(name, NodeType.DIRECTORY)
                 is FileNode -> withPath(formatPath(segments + name)) {
-                    VfsEntry(name, NodeType.FILE, child.capabilities, child.isSupported())
+                    val capabilities = child.capabilities.filter { isAllowed(segments + name, it) }.toSet()
+                    VfsEntry(name, NodeType.FILE, capabilities, child.isSupported())
                 }
             }
         }
@@ -197,6 +207,7 @@ class VirtualFileSystem(
     }
 
     private fun checkPermissions(node: FileNode, path: String, op: VfsOperation) {
+        if (!isAllowed(normalizeSegments(path), op)) throw scopeDenied(path)
         val missing = withPath(path) { node.requiredPermissions(op) }
             .filterNot { permissionChecker.isGranted(it) }
         if (missing.isNotEmpty()) {
@@ -208,14 +219,42 @@ class VirtualFileSystem(
         }
     }
 
+    /** READMEs hold documentation only, so they follow their directory's visibility. */
+    private fun isReadme(segments: List<String>) = segments.lastOrNull() == README_NAME
+
+    private fun isVisible(segments: List<String>, isDirectory: Boolean): Boolean {
+        val scope = scope ?: return true
+        if (segments.isEmpty()) return true
+        return if (!isDirectory && isReadme(segments)) {
+            isVisible(segments.dropLast(1), isDirectory = true)
+        } else {
+            scope.isVisible(segments, isDirectory)
+        }
+    }
+
+    private fun isAllowed(segments: List<String>, op: VfsOperation): Boolean {
+        val scope = scope ?: return true
+        return if (isReadme(segments) && op == VfsOperation.READ) {
+            isVisible(segments, isDirectory = false)
+        } else {
+            scope.allows(segments, op)
+        }
+    }
+
+    private fun scopeDenied(path: String) =
+        VfsException.PermissionDeniedException("Permission denied: not allowed for this key").atPath(path)
+
     private fun resolveNode(segments: List<String>): VfsNode {
+        val node = findNode(segments)
+        // Hidden and missing paths get the same error, so a key cannot probe for either.
+        if (!isVisible(segments, node is DirectoryNode)) throw scopeDenied(formatPath(segments))
+        return node ?: throw VfsException.NotFoundException().atPath(formatPath(segments))
+    }
+
+    private fun findNode(segments: List<String>): VfsNode? {
         var current: VfsNode = root
         for (segment in segments) {
-            if (current !is DirectoryNode) {
-                throw VfsException.NotFoundException().atPath(formatPath(segments))
-            }
-            current = current.get(segment)
-                ?: throw VfsException.NotFoundException().atPath(formatPath(segments))
+            current = (current as? DirectoryNode)?.get(segment) ?: return null
         }
         return current
     }

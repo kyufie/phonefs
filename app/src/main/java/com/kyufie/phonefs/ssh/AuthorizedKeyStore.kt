@@ -1,6 +1,7 @@
 package com.kyufie.phonefs.ssh
 
 import android.content.Context
+import com.kyufie.phonefs.vfs.AccessScope
 import org.apache.sshd.common.AttributeRepository.AttributeKey
 import org.apache.sshd.common.config.keys.AuthorizedKeyEntry
 import org.apache.sshd.common.config.keys.KeyUtils
@@ -13,7 +14,8 @@ import java.security.PublicKey
 data class KeyRestrictions(
     val allowExec: Boolean = true,
     val allowShell: Boolean = true,
-    val forcedCommand: String? = null
+    val forcedCommand: String? = null,
+    val scope: AccessScope? = null
 )
 
 data class AuthorizedKeyItem(
@@ -26,6 +28,7 @@ sealed class AddKeyException(message: String) : IllegalArgumentException(message
     class EmptyKeyException : AddKeyException("Key line is empty")
     class DuplicateKeyException : AddKeyException("Key already exists")
     class DuplicateKeyNameException : AddKeyException("Key name already exists")
+    class InvalidScopeException : AddKeyException("Invalid phonefs-allow value")
     class UnsupportedOptionException(val option: String) : AddKeyException("Unsupported key option: $option")
 }
 
@@ -77,6 +80,9 @@ class AuthorizedKeyStore internal constructor(
             val key = entry.resolvePublicKey(null, PublicKeyEntryResolver.FAILING)
             unsupportedOption(entry)?.let {
                 return Result.failure(AddKeyException.UnsupportedOptionException(it))
+            }
+            if (parseRestrictions(entry) == null) {
+                return Result.failure(AddKeyException.InvalidScopeException())
             }
             val existing = getKeyItems()
             if (existing.any { it.line == trimmed || hasKey(it.line, key) }) {
@@ -171,13 +177,16 @@ class AuthorizedKeyStore internal constructor(
     private fun unsupportedOption(entry: AuthorizedKeyEntry): String? =
         entry.loginOptions?.keys?.firstOrNull { it.lowercase() !in SUPPORTED_OPTIONS }
 
-    private fun parseRestrictions(entry: AuthorizedKeyEntry): KeyRestrictions {
+    /** Returns null if the scope is malformed, so that the key is refused rather than unrestricted. */
+    private fun parseRestrictions(entry: AuthorizedKeyEntry): KeyRestrictions? {
         val options = entry.loginOptions.orEmpty().mapKeys { it.key.lowercase() }
         val restrictAll = options.containsKey("restrict")
         val noPty = options.containsKey("no-pty") || restrictAll
         val forcedCommand = options["command"]
         val allowShell = !noPty && forcedCommand == null && !options.containsKey("no-shell")
+        val scope = options[SCOPE_OPTION]?.let { AccessScope.parse(it) ?: return null }
         return KeyRestrictions(
+            scope = scope,
             allowExec = true,
             allowShell = allowShell,
             forcedCommand = forcedCommand
@@ -187,10 +196,12 @@ class AuthorizedKeyStore internal constructor(
     companion object {
         private const val NAME_COMMENT_PREFIX = "# name:"
 
+        private const val SCOPE_OPTION = "phonefs-allow"
+
         // Options that are enforced, or that only disable features the server never offers.
         private val SUPPORTED_OPTIONS = setOf(
             "restrict", "no-pty", "no-shell", "command",
-            "no-port-forwarding", "no-agent-forwarding", "no-x11-forwarding", "no-user-rc"
+            "no-port-forwarding", "no-agent-forwarding", "no-x11-forwarding", "no-user-rc", SCOPE_OPTION
         )
         val KEY_RESTRICTIONS_ATTR = AttributeKey<KeyRestrictions>()
     }

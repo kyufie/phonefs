@@ -26,7 +26,7 @@ class RestrictedShellFactory(
     }
 
     private class RestrictedShellCommand(
-        private val commandRunner: CommandRunner,
+        private var commandRunner: CommandRunner,
         private val executor: ExecutorService
     ) : Command {
 
@@ -77,6 +77,7 @@ class RestrictedShellFactory(
                 return
             }
 
+            commandRunner = commandRunner.restrictedTo(restrictions?.scope)
             running.set(true)
             sessionTask = executor.submit {
                 var exitCode = 0

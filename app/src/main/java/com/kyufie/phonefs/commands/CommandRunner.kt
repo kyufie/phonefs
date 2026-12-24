@@ -1,5 +1,6 @@
 package com.kyufie.phonefs.commands
 
+import com.kyufie.phonefs.vfs.AccessScope
 import com.kyufie.phonefs.vfs.ProviderException
 import com.kyufie.phonefs.vfs.VfsException
 import com.kyufie.phonefs.vfs.VirtualFileSystem
@@ -26,6 +27,10 @@ class CommandRunner(private val vfs: VirtualFileSystem) {
 
     private val handlers = CommandHandlers(vfs)
     private val completer = CommandCompleter(vfs)
+
+    /** A runner limited to [scope], or this runner if [scope] is null. */
+    fun restrictedTo(scope: AccessScope?): CommandRunner =
+        if (scope == null) this else CommandRunner(vfs.restrictedTo(scope))
 
     fun execute(
         rawLine: String,

@@ -362,6 +362,7 @@ private fun formatAddKeyError(context: Context, error: Throwable?): String = whe
     is AddKeyException.EmptyKeyException -> context.getString(R.string.error_empty_key)
     is AddKeyException.DuplicateKeyException -> context.getString(R.string.error_duplicate_key)
     is AddKeyException.DuplicateKeyNameException -> context.getString(R.string.error_duplicate_key_name)
+    is AddKeyException.InvalidScopeException -> context.getString(R.string.error_invalid_key_scope)
     is AddKeyException.UnsupportedOptionException ->
         context.getString(R.string.error_unsupported_key_option, error.option)
     else -> {
