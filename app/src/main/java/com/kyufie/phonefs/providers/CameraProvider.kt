@@ -1,5 +1,6 @@
 package com.kyufie.phonefs.providers
 
+import android.Manifest
 import android.content.Context
 import android.graphics.ImageFormat
 import android.hardware.camera2.CameraAccessException
@@ -13,6 +14,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.HandlerThread
 import android.util.Size
+import androidx.annotation.RequiresPermission
 import com.kyufie.phonefs.vfs.ActionArg
 import com.kyufie.phonefs.vfs.ActionArgs
 import com.kyufie.phonefs.vfs.ActionOutput
@@ -126,6 +128,7 @@ class AndroidCameraSource(context: Context) : CameraSource {
 
     override fun flashSource(): FlashlightSource = torch
 
+    @RequiresPermission(Manifest.permission.CAMERA)
     @Suppress("DEPRECATION")
     override fun capture(id: String, resolution: String, flash: String, quality: Int): ByteArray {
         val parts = resolution.split('x')
