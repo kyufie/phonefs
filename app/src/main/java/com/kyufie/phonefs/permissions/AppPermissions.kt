@@ -55,7 +55,8 @@ class RuntimePermission(
     @param:StringRes override val descriptionRes: Int,
     private val manifestPermission: String,
     private val requestCode: Int,
-    private val minSdk: Int? = null
+    private val minSdk: Int? = null,
+    private val alsoRequest: List<String> = emptyList()
 ) : AppPermission {
     override fun isGranted(context: Context): Boolean {
         if (minSdk != null && Build.VERSION.SDK_INT < minSdk) return true
@@ -65,7 +66,8 @@ class RuntimePermission(
 
     override fun request(activity: ComponentActivity) {
         if (minSdk == null || Build.VERSION.SDK_INT >= minSdk) {
-            ActivityCompat.requestPermissions(activity, arrayOf(manifestPermission), requestCode)
+            val requested = (listOf(manifestPermission) + alsoRequest).toTypedArray()
+            ActivityCompat.requestPermissions(activity, requested, requestCode)
         }
     }
 }
@@ -74,6 +76,9 @@ class RuntimePermission(
  * Central registry of opt-in Android permissions managed by phonefs.
  */
 object AppPermissionRegistry {
+
+    /** Request code for a location request that continues to "Allow all the time". */
+    const val REQUEST_LOCATION_THEN_BACKGROUND = 107
 
     val WRITE_SETTINGS: AppPermission = SettingsIntentPermission(
         permission = VfsPermissions.WRITE_SETTINGS,
@@ -104,6 +109,20 @@ object AppPermissionRegistry {
         }
     )
 
+    val DRAW_OVERLAYS: AppPermission = SettingsIntentPermission(
+        permission = VfsPermission(
+            id = "system_alert_window",
+            description = "Appear on top, to restore certain features after a boot start."
+        ),
+        descriptionRes = R.string.permission_draw_overlays,
+        checker = { context -> Settings.canDrawOverlays(context) },
+        intentFactory = { context ->
+            Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION).apply {
+                data = "package:${context.packageName}".toUri()
+            }
+        }
+    )
+
     @SuppressLint("InlinedApi")
     val POST_NOTIFICATIONS: AppPermission = RuntimePermission(
         permission = VfsPermissions.POST_NOTIFICATIONS,
@@ -129,8 +148,51 @@ object AppPermissionRegistry {
         permission = VfsPermissions.ACCESS_FINE_LOCATION,
         descriptionRes = R.string.permission_location,
         manifestPermission = Manifest.permission.ACCESS_FINE_LOCATION,
-        requestCode = 101
+        requestCode = 101,
+        // Android 12+ expects approximate location in the same request as precise.
+        alsoRequest = listOf(Manifest.permission.ACCESS_COARSE_LOCATION)
     )
+
+    /** Android only grants this after the foreground location permission. */
+    @SuppressLint("InlinedApi")
+    val ACCESS_BACKGROUND_LOCATION: AppPermission = object : AppPermission {
+        private val runtime = RuntimePermission(
+            permission = VfsPermission(
+                id = "access_background_location",
+                description = "Read location-dependent state after a boot start."
+            ),
+            descriptionRes = R.string.permission_background_location,
+            manifestPermission = Manifest.permission.ACCESS_BACKGROUND_LOCATION,
+            requestCode = 106,
+            minSdk = Build.VERSION_CODES.Q
+        )
+        override val permission = runtime.permission
+        override val descriptionRes = runtime.descriptionRes
+
+        override fun isGranted(context: Context): Boolean =
+            ACCESS_FINE_LOCATION.isGranted(context) && runtime.isGranted(context)
+
+        override fun request(activity: ComponentActivity) {
+            val location = arrayOf(
+                Manifest.permission.ACCESS_FINE_LOCATION,
+                Manifest.permission.ACCESS_COARSE_LOCATION
+            )
+            when {
+                // Android 10 can ask for everything in one dialog.
+                Build.VERSION.SDK_INT == Build.VERSION_CODES.Q -> ActivityCompat.requestPermissions(
+                    activity,
+                    location + Manifest.permission.ACCESS_BACKGROUND_LOCATION,
+                    106
+                )
+                ACCESS_FINE_LOCATION.isGranted(activity) -> runtime.request(activity)
+                else -> ActivityCompat.requestPermissions(
+                    activity,
+                    location,
+                    REQUEST_LOCATION_THEN_BACKGROUND
+                )
+            }
+        }
+    }
 
     @SuppressLint("InlinedApi")
     val BLUETOOTH_CONNECT: AppPermission = RuntimePermission(
@@ -167,9 +229,11 @@ object AppPermissionRegistry {
     val all: List<AppPermission> = listOf(
         WRITE_SETTINGS,
         IGNORE_BATTERY_OPTIMIZATIONS,
+        DRAW_OVERLAYS,
         POST_NOTIFICATIONS,
         NOTIFICATION_LISTENER,
         ACCESS_FINE_LOCATION,
+        ACCESS_BACKGROUND_LOCATION,
         BLUETOOTH_CONNECT,
         BLUETOOTH_SCAN,
         READ_PHONE_STATE,

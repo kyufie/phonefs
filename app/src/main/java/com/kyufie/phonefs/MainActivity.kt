@@ -18,8 +18,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import com.kyufie.phonefs.permissions.AppPermissionRegistry
+import com.kyufie.phonefs.service.BootStartSetting
 import com.kyufie.phonefs.service.PhoneFsService
 import com.kyufie.phonefs.ssh.AuthorizedKeyItem
 import com.kyufie.phonefs.ssh.AuthorizedKeyStore
@@ -51,6 +53,8 @@ class MainActivity : ComponentActivity() {
 
     private var scopeEntries by mutableStateOf<List<String>>(emptyList())
     private var isRestartPending = false
+    private var startAtBoot by mutableStateOf(false)
+    private var isForegroundUpgradePending = false
 
     private var serviceMessenger: Messenger? = null
     private var isServiceBound = false
@@ -61,6 +65,13 @@ class MainActivity : ComponentActivity() {
                 if (isRestartPending && !serviceStatus.running && !serviceStatus.isTransitioning) {
                     isRestartPending = false
                     startPhoneFsService()
+                }
+                // After a boot start the service may still lack camera and location.
+                if (isForegroundUpgradePending && serviceStatus.running &&
+                    lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+                ) {
+                    isForegroundUpgradePending = false
+                    updateForegroundService()
                 }
                 true
             } else if (msg.what == PhoneFsService.MSG_SCOPE_ENTRIES) {
@@ -118,6 +129,13 @@ class MainActivity : ComponentActivity() {
                         if (!entry.isGranted(this)) {
                             entry.request(this)
                         }
+                    },
+                    onSetStartAtBoot = { enabled ->
+                        BootStartSetting.setEnabled(this, enabled)
+                        startAtBoot = enabled
+                    },
+                    onRequestOverlayPermission = {
+                        AppPermissionRegistry.DRAW_OVERLAYS.request(this)
                     }
                 )
             }
@@ -171,6 +189,9 @@ class MainActivity : ComponentActivity() {
                     it.id == AppPermissionRegistry.IGNORE_BATTERY_OPTIMIZATIONS.permission.id
                 }
                 ?.isGranted ?: true
+            val canDrawOverlays = permissionItems
+                .firstOrNull { it.id == AppPermissionRegistry.DRAW_OVERLAYS.permission.id }
+                ?.isGranted ?: false
             PhoneFsTheme {
                 MainScreen(
                     serverState = ServerUiState(
@@ -178,7 +199,9 @@ class MainActivity : ComponentActivity() {
                         isTransitioning = serviceStatus.isTransitioning,
                         listenConfig = listenConfig,
                         interfaceOptions = interfaceOptions,
-                        isBatteryOptimizationExempt = batteryOptimizationExempt
+                        isBatteryOptimizationExempt = batteryOptimizationExempt,
+                        startAtBoot = startAtBoot,
+                        canDrawOverlays = canDrawOverlays
                     ),
                     serverError = serviceStatus.lastError,
                     onDismissServerError = ::clearServerError,
@@ -195,6 +218,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
+        isForegroundUpgradePending = true
         val intent = Intent(this, PhoneFsService::class.java)
         isServiceBound = bindService(intent, serviceConnection, BIND_AUTO_CREATE)
     }
@@ -222,14 +246,25 @@ class MainActivity : ComponentActivity() {
     ) {
         @Suppress("DEPRECATION")
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        if (serviceStatus.running && AppPermissionRegistry.ACCESS_FINE_LOCATION.isGranted(this)) {
-            ContextCompat.startForegroundService(
-                this,
-                Intent(this, PhoneFsService::class.java)
-                    .setAction(PhoneFsService.ACTION_UPDATE_FOREGROUND)
-            )
+        // Stops here if precise location was refused.
+        if (requestCode == AppPermissionRegistry.REQUEST_LOCATION_THEN_BACKGROUND &&
+            AppPermissionRegistry.ACCESS_FINE_LOCATION.isGranted(this) &&
+            !AppPermissionRegistry.ACCESS_BACKGROUND_LOCATION.isGranted(this)
+        ) {
+            AppPermissionRegistry.ACCESS_BACKGROUND_LOCATION.request(this)
+        }
+        if (serviceStatus.running) {
+            updateForegroundService()
         }
         refreshPermissions()
+    }
+
+    private fun updateForegroundService() {
+        ContextCompat.startForegroundService(
+            this,
+            Intent(this, PhoneFsService::class.java)
+                .setAction(PhoneFsService.ACTION_UPDATE_FOREGROUND)
+        )
     }
 
     private fun startPhoneFsService() {
@@ -272,6 +307,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun refreshUi() {
+        startAtBoot = BootStartSetting.isEnabled(this)
         lifecycleScope.launch {
             val (config, interfaces, permissions, keys) = withContext(Dispatchers.IO) {
                 UiSnapshot(

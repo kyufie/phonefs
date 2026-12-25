@@ -31,7 +31,9 @@ data class ServerUiState(
     val isTransitioning: Boolean = false,
     val listenConfig: ServerListenConfig,
     val interfaceOptions: List<NetworkInterfaceOption>,
-    val isBatteryOptimizationExempt: Boolean = true
+    val isBatteryOptimizationExempt: Boolean = true,
+    val startAtBoot: Boolean = false,
+    val canDrawOverlays: Boolean = false
 )
 
 data class ServerCallbacks(
@@ -40,7 +42,9 @@ data class ServerCallbacks(
     val onSelectListenHost: (String) -> Result<String>,
     val onSavePort: (Int) -> Result<Int>,
     val onRefreshInterfaces: () -> Unit,
-    val onRequestBatteryOptimizationExemption: () -> Unit
+    val onRequestBatteryOptimizationExemption: () -> Unit,
+    val onSetStartAtBoot: (Boolean) -> Unit,
+    val onRequestOverlayPermission: () -> Unit
 )
 
 @Composable
@@ -160,7 +164,16 @@ fun ServerStatusCard(
             )
         }
 
-        Spacer(modifier = Modifier.height(16.dp))
+        Spacer(modifier = Modifier.height(8.dp))
+
+        StartAtBootRow(
+            checked = state.startAtBoot,
+            canDrawOverlays = state.canDrawOverlays,
+            onCheckedChange = callbacks.onSetStartAtBoot,
+            onRequestOverlayPermission = callbacks.onRequestOverlayPermission
+        )
+
+        Spacer(modifier = Modifier.height(8.dp))
 
         ServerControlButton(
             isRunning = state.isRunning,

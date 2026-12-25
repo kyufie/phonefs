@@ -15,18 +15,20 @@ import android.os.Looper
 import android.os.Message
 import android.os.Messenger
 import android.os.RemoteException
+import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
+import androidx.core.content.ContextCompat
 import com.kyufie.phonefs.MainActivity
 import com.kyufie.phonefs.R
 import com.kyufie.phonefs.commands.CommandRunner
 import com.kyufie.phonefs.permissions.AppPermissionRegistry
 import com.kyufie.phonefs.providers.BatteryProvider
 import com.kyufie.phonefs.providers.BluetoothProvider
+import com.kyufie.phonefs.providers.CameraProvider
 import com.kyufie.phonefs.providers.CellularProvider
 import com.kyufie.phonefs.providers.ConnectivityProvider
 import com.kyufie.phonefs.providers.MediaProvider
-import com.kyufie.phonefs.providers.CameraProvider
 import com.kyufie.phonefs.providers.NotificationProvider
 import com.kyufie.phonefs.providers.ScreenProvider
 import com.kyufie.phonefs.providers.SensorDriver
@@ -40,6 +42,7 @@ import com.kyufie.phonefs.ssh.PhoneFsSshServer
 import com.kyufie.phonefs.ssh.ServerConfigStore
 import com.kyufie.phonefs.ssh.ServerListenConfig
 import com.kyufie.phonefs.vfs.VirtualFileSystem
+import java.util.concurrent.CopyOnWriteArraySet
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -51,7 +54,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.util.concurrent.CopyOnWriteArraySet
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class PhoneFsService : Service() {
@@ -90,6 +92,8 @@ class PhoneFsService : Service() {
             }
         }
     )
+
+    private val bootOverlay by lazy { BootOverlay(this) }
 
     override fun onCreate() {
         super.onCreate()
@@ -150,11 +154,22 @@ class PhoneFsService : Service() {
             return START_NOT_STICKY
         }
 
+        val fromBoot = intent?.action == ACTION_BOOT_START
         val config = resolveListenConfig(intent)
+        val status = _status.value
+        // A boot start must not downgrade the types of a server that is already up.
+        if (fromBoot && (status.running || status.isTransitioning)) return START_STICKY
+
         val notification = buildNotification(config)
-        promoteToForeground(notification)
+        promoteToForeground(notification, fromBoot)
+        if (fromBoot) restoreCameraType(notification)
 
         if (intent?.action == ACTION_UPDATE_FOREGROUND) {
+            if (!status.running && !status.isTransitioning) {
+                ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+                stopSelf()
+                return START_NOT_STICKY
+            }
             return START_STICKY
         }
 
@@ -181,6 +196,8 @@ class PhoneFsService : Service() {
                     lastError = e.message?.takeIf { it.isNotBlank() } ?: "Failed to start SSH server"
                 )
                 withContext(Dispatchers.Main) {
+                    bootOverlay.remove()
+                    if (fromBoot) notifyBootFailure(_status.value.lastError.orEmpty())
                     ServiceCompat.stopForeground(
                         this@PhoneFsService,
                         ServiceCompat.STOP_FOREGROUND_REMOVE
@@ -193,7 +210,61 @@ class PhoneFsService : Service() {
         return START_STICKY
     }
 
+    /** Location stays in the types only with "Allow all the time", as at boot. */
+    private fun restoreCameraType(notification: Notification) {
+        if (!AppPermissionRegistry.CAMERA.isGranted(this)) return
+        val types = foregroundServiceTypes(
+            sdk = Build.VERSION.SDK_INT,
+            hasLocation = AppPermissionRegistry.ACCESS_FINE_LOCATION.isGranted(this) &&
+                AppPermissionRegistry.ACCESS_BACKGROUND_LOCATION.isGranted(this),
+            hasCamera = true,
+            fromBoot = false
+        ) ?: return
+        bootOverlay.show {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                try {
+                    startForeground(NOTIFICATION_ID, notification, types)
+                    Log.i(TAG, "Added the camera type after boot")
+                } catch (e: SecurityException) {
+                    Log.w(TAG, "Camera type refused after boot", e)
+                } catch (e: IllegalStateException) {
+                    Log.w(TAG, "Camera type refused after boot", e)
+                }
+            }
+        }
+    }
+
+    private fun notifyBootFailure(reason: String) {
+        if (!AppPermissionRegistry.POST_NOTIFICATIONS.isGranted(this)) return
+        val manager = getSystemService(NotificationManager::class.java)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            manager.createNotificationChannel(
+                NotificationChannel(
+                    BOOT_CHANNEL_ID,
+                    getString(R.string.channel_boot_failure),
+                    NotificationManager.IMPORTANCE_DEFAULT
+                )
+            )
+        }
+        val openIntent = PendingIntent.getActivity(
+            this,
+            0,
+            Intent(this, MainActivity::class.java),
+            PendingIntent.FLAG_IMMUTABLE
+        )
+        val notification = NotificationCompat.Builder(this, BOOT_CHANNEL_ID)
+            .setContentTitle(getString(R.string.notification_boot_failure_title))
+            .setContentText(reason)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(reason))
+            .setSmallIcon(R.drawable.ic_notification)
+            .setContentIntent(openIntent)
+            .setAutoCancel(true)
+            .build()
+        manager.notify(BOOT_FAILURE_NOTIFICATION_ID, notification)
+    }
+
     private fun stopServer() {
+        bootOverlay.remove()
         _status.update { it.copy(isTransitioning = true) }
         broadcastStatus(_status.value)
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
@@ -218,6 +289,7 @@ class PhoneFsService : Service() {
     }
 
     override fun onDestroy() {
+        bootOverlay.remove()
         _status.update { it.copy(isTransitioning = true) }
         broadcastStatus(_status.value)
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
@@ -298,34 +370,38 @@ class PhoneFsService : Service() {
         }
     }
 
-    private fun promoteToForeground(notification: Notification) {
-        val hasLocation = AppPermissionRegistry.ACCESS_FINE_LOCATION.isGranted(applicationContext)
+    private fun promoteToForeground(notification: Notification, fromBoot: Boolean) {
+        val sdk = Build.VERSION.SDK_INT
+        fun types(hasCamera: Boolean) = foregroundServiceTypes(
+            sdk = sdk,
+            hasLocation = AppPermissionRegistry.ACCESS_FINE_LOCATION.isGranted(applicationContext),
+            hasCamera = hasCamera,
+            fromBoot = fromBoot,
+            hasBackgroundLocation =
+                AppPermissionRegistry.ACCESS_BACKGROUND_LOCATION.isGranted(applicationContext)
+        )
+
         val hasCamera = AppPermissionRegistry.CAMERA.isGranted(applicationContext)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            val baseType = ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
-            var desiredType = baseType
-            if (hasLocation) desiredType = desiredType or ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
-            if (hasCamera) desiredType = desiredType or ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA
+        val preferred = types(hasCamera)
+        if (preferred == null || sdk < Build.VERSION_CODES.Q) {
+            startForeground(NOTIFICATION_ID, notification)
+            return
+        }
+        // Drop the camera first, so that "Allow all the time" location survives a refusal.
+        for (candidate in listOfNotNull(preferred, types(hasCamera = false)).distinct()) {
             try {
-                startForeground(NOTIFICATION_ID, notification, desiredType)
-            } catch (_: SecurityException) {
-                startForeground(NOTIFICATION_ID, notification, baseType)
+                startForeground(NOTIFICATION_ID, notification, candidate)
+                return
+            } catch (e: SecurityException) {
+                Log.w(TAG, "Foreground service types $candidate refused", e)
             }
-        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && (hasLocation || hasCamera)) {
-            var desiredType = 0
-            if (hasLocation) desiredType = desiredType or ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
-            if (hasCamera) desiredType = desiredType or ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA
-            try {
-                startForeground(NOTIFICATION_ID, notification, desiredType)
-            } catch (_: SecurityException) {
-                startForeground(NOTIFICATION_ID, notification)
-            }
-        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && hasLocation) {
-            try {
-                startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION)
-            } catch (_: SecurityException) {
-                startForeground(NOTIFICATION_ID, notification)
-            }
+        }
+        if (sdk >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            startForeground(
+                NOTIFICATION_ID,
+                notification,
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+            )
         } else {
             startForeground(NOTIFICATION_ID, notification)
         }
@@ -411,6 +487,7 @@ class PhoneFsService : Service() {
     }
 
     companion object {
+        const val ACTION_BOOT_START = "com.kyufie.phonefs.ACTION_BOOT_START"
         const val ACTION_STOP = "com.kyufie.phonefs.ACTION_STOP"
         const val ACTION_UPDATE_FOREGROUND = "com.kyufie.phonefs.ACTION_UPDATE_FOREGROUND"
         const val EXTRA_LISTEN_HOST = "com.kyufie.phonefs.EXTRA_LISTEN_HOST"
@@ -425,8 +502,11 @@ class PhoneFsService : Service() {
         const val MSG_SCOPE_ENTRIES = 7
         const val KEY_SCOPE_ENTRIES = "scope_entries"
 
+        private const val TAG = "PhoneFsService"
         private const val CHANNEL_ID = "phonefs_ssh_channel"
         private const val NOTIFICATION_ID = 1001
+        private const val BOOT_CHANNEL_ID = "phonefs_boot_channel"
+        private const val BOOT_FAILURE_NOTIFICATION_ID = 1002
 
         private val _status = MutableStateFlow(ServiceStatus())
     }
