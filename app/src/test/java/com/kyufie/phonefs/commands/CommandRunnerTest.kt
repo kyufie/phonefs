@@ -443,7 +443,7 @@ class CommandRunnerTest {
         // Write fails with exit code 1 and structured stderr
         val (writeRes, _, writeErr) = exec("write /screen/brightness 200")
         assertEquals(1, writeRes.exitCode)
-        assertTrue(writeErr.contains("/screen/brightness: Permission denied (write)"))
+        assertTrue(writeErr.contains("/screen/brightness: Permission denied: write:"))
         assertTrue(writeErr.contains("write_settings (Modify system settings)"))
 
         // Once granted, write succeeds

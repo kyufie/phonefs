@@ -244,7 +244,7 @@ class VirtualFileSystem private constructor(
             val details = missing.joinToString(", ") { "${it.id} (${it.description})" }
             val opName = op.name.lowercase()
             throw VfsException.PermissionDeniedException(
-                "Permission denied ($opName): missing $details. Grant in the phonefs app if you need it."
+                "$opName: missing $details. Grant in the phonefs app if you need it."
             ).atPath(path)
         }
     }
@@ -272,7 +272,7 @@ class VirtualFileSystem private constructor(
     }
 
     private fun scopeDenied(path: String) =
-        VfsException.PermissionDeniedException("Permission denied: not allowed for this key").atPath(path)
+        VfsException.PermissionDeniedException("not allowed for this key").atPath(path)
 
     private fun resolveNode(segments: List<String>): VfsNode {
         val node = findNode(segments)

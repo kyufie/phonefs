@@ -358,7 +358,7 @@ class VirtualFileSystemTest {
             gatedVfs.read("/gated/node")
         }
         assertEquals(
-            "/gated/node: Permission denied (read): missing read_test (Read test data). Grant in the phonefs app.",
+            "/gated/node: Permission denied: read: missing read_test (Read test data). Grant in the phonefs app if you need it.",
             readErr.message
         )
 
@@ -367,7 +367,7 @@ class VirtualFileSystemTest {
             gatedVfs.watch("/gated/node", onValue = {}) {}
         }
         assertEquals(
-            "/gated/node: Permission denied (watch): missing read_test (Read test data), watch_test (Watch test data). Grant in the phonefs app.",
+            "/gated/node: Permission denied: watch: missing read_test (Read test data), watch_test (Watch test data). Grant in the phonefs app if you need it.",
             watchErr.message
         )
 
@@ -381,7 +381,7 @@ class VirtualFileSystemTest {
             gatedVfs.watch("/gated/node", onValue = {}) {}
         }
         assertEquals(
-            "/gated/node: Permission denied (watch): missing watch_test (Watch test data). Grant in the phonefs app.",
+            "/gated/node: Permission denied: watch: missing watch_test (Watch test data). Grant in the phonefs app if you need it.",
             watchPartialErr.message
         )
 

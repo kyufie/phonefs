@@ -27,7 +27,7 @@ sealed class VfsException(private val detail: String) : Exception(detail) {
     class UnsupportedWriteException : VfsException("Node is read-only")
     class UnsupportedActionException : VfsException("Node does not support action")
     class UnsupportedNodeException : VfsException("Node is not supported by this device")
-    class PermissionDeniedException(message: String) : VfsException(message)
+    class PermissionDeniedException(reason: String) : VfsException("Permission denied: $reason")
     fun atPath(path: String): VfsException {
         if (pathContext == null) pathContext = path
         return this
