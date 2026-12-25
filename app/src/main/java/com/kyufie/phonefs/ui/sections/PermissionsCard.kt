@@ -66,7 +66,6 @@ private fun PermissionRow(
             .defaultMinSize(minHeight = 48.dp)
             .toggleable(
                 value = item.isGranted,
-                enabled = !item.isGranted,
                 role = Role.Checkbox,
                 onValueChange = { onClick() }
             ),

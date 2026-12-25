@@ -10,6 +10,7 @@ import android.os.Looper
 import android.os.Message
 import android.os.Messenger
 import android.os.RemoteException
+import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -18,6 +19,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
+import androidx.core.net.toUri
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import com.kyufie.phonefs.permissions.AppPermissionRegistry
@@ -144,8 +146,12 @@ class MainActivity : ComponentActivity() {
                     val entry = AppPermissionRegistry.all.firstOrNull {
                         it.permission.id == item.id
                     }
-                    if (entry != null && !entry.isGranted(this)) {
-                        entry.request(this)
+                    if (entry != null) {
+                        if (entry.isGranted(this)) {
+                            openAppInfo()
+                        } else {
+                            entry.request(this)
+                        }
                     }
                 }
             }
@@ -334,6 +340,13 @@ class MainActivity : ComponentActivity() {
                 ListenAddressValidator.listActiveInterfaceOptions()
             }
         }
+    }
+
+    private fun openAppInfo() {
+        val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+            data = "package:$packageName".toUri()
+        }
+        startActivity(intent)
     }
 
     private fun refreshPermissions() {
