@@ -1,5 +1,6 @@
 package com.kyufie.phonefs.ssh
 
+import org.apache.sshd.common.config.keys.KeyUtils
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
@@ -21,6 +22,18 @@ class HostKeyManagerTest {
 
         assertTrue(first.startsWith("SHA256:"))
         assertEquals(first, second)
+    }
+
+    @Test
+    fun `getKeyPairProvider generates and reloads ssh-ed25519 host key`() {
+        val manager = HostKeyManager(tempFolder.root)
+        val generated = manager.getKeyPairProvider().loadKeys(null).single()
+        assertEquals("ssh-ed25519", KeyUtils.getKeyType(generated.public))
+
+        val reloadedManager = HostKeyManager(tempFolder.root)
+        val reloaded = reloadedManager.getKeyPairProvider().loadKeys(null).single()
+        assertEquals("ssh-ed25519", KeyUtils.getKeyType(reloaded.public))
+        assertEquals(KeyUtils.getFingerPrint(generated.public), KeyUtils.getFingerPrint(reloaded.public))
     }
 
     @Test
