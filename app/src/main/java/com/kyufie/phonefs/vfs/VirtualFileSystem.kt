@@ -244,7 +244,7 @@ class VirtualFileSystem private constructor(
             val details = missing.joinToString(", ") { "${it.id} (${it.description})" }
             val opName = op.name.lowercase()
             throw VfsException.PermissionDeniedException(
-                "Permission denied ($opName): missing $details. Grant in the phonefs app."
+                "Permission denied ($opName): missing $details. Grant in the phonefs app if you need it."
             ).atPath(path)
         }
     }
