@@ -229,17 +229,28 @@ class AdbClient:
             args.extend(["-s", self.serial])
         return args
 
-    def run(self, args: Sequence[str], timeout: float = 10.0) -> CommandOutput:
+    def run(
+        self,
+        args: Sequence[str],
+        timeout: float = 10.0,
+        input: str | None = None,
+    ) -> CommandOutput:
         proc = subprocess.run(
             self._base_args() + list(args),
+            input=input,
             capture_output=True,
             text=True,
             timeout=timeout,
         )
         return CommandOutput(proc.returncode, proc.stdout, proc.stderr)
 
-    def shell(self, args: Sequence[str], timeout: float = 10.0) -> CommandOutput:
-        return self.run(["shell", *args], timeout=timeout)
+    def shell(
+        self,
+        args: Sequence[str],
+        timeout: float = 10.0,
+        input: str | None = None,
+    ) -> CommandOutput:
+        return self.run(["shell", *args], timeout=timeout, input=input)
 
     def setup_forward(self, local_port: int, remote_port: int | None = None) -> None:
         target_port = remote_port if remote_port is not None else local_port

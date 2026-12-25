@@ -29,6 +29,8 @@
     <string name="permission_ignore_battery_optimizations">Allow the SSH server to keep running in the background</string>
     <string name="permission_post_notifications">Allow showing notifications</string>
     <string name="permission_notification_listener">Allow reading and dismissing notifications, and controlling media playback</string>
+    <string name="permission_accessibility">Allow detecting and intercepting hardware buttons</string>
+    <string name="button_service_description">Capture hardware button presses (e.g. volume)</string>
     <string name="permission_location">Allow reading the name and address of the connected Wi-Fi network</string>
     <string name="permission_background_location">Allow location all the time, so it works after starting at boot</string>
     <string name="permission_bluetooth_connect">Allow viewing and controlling connected Bluetooth devices</string>

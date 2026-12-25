@@ -2,6 +2,7 @@ package com.kyufie.phonefs.permissions
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -15,6 +16,7 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import androidx.core.net.toUri
 import com.kyufie.phonefs.R
+import com.kyufie.phonefs.providers.PhoneFsButtonService
 import com.kyufie.phonefs.vfs.PermissionChecker
 import com.kyufie.phonefs.vfs.VfsPermission
 import com.kyufie.phonefs.vfs.VfsPermissions
@@ -144,6 +146,19 @@ object AppPermissionRegistry {
         }
     )
 
+    val ACCESSIBILITY: AppPermission = SettingsIntentPermission(
+        permission = VfsPermissions.ACCESSIBILITY,
+        descriptionRes = R.string.permission_accessibility,
+        checker = { context ->
+            val service = ComponentName(context, PhoneFsButtonService::class.java)
+            Settings.Secure.getString(
+                context.contentResolver,
+                Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
+            ).orEmpty().split(':').any { ComponentName.unflattenFromString(it) == service }
+        },
+        intentFactory = { Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS) }
+    )
+
     val ACCESS_FINE_LOCATION: AppPermission = RuntimePermission(
         permission = VfsPermissions.ACCESS_FINE_LOCATION,
         descriptionRes = R.string.permission_location,
@@ -232,6 +247,7 @@ object AppPermissionRegistry {
         DRAW_OVERLAYS,
         POST_NOTIFICATIONS,
         NOTIFICATION_LISTENER,
+        ACCESSIBILITY,
         ACCESS_FINE_LOCATION,
         ACCESS_BACKGROUND_LOCATION,
         BLUETOOTH_CONNECT,

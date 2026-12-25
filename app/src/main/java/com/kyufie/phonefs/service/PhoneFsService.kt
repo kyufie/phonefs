@@ -16,6 +16,8 @@ import android.os.Message
 import android.os.Messenger
 import android.os.RemoteException
 import android.util.Log
+import android.view.KeyCharacterMap
+import android.view.KeyEvent
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
@@ -25,6 +27,8 @@ import com.kyufie.phonefs.commands.CommandRunner
 import com.kyufie.phonefs.permissions.AppPermissionRegistry
 import com.kyufie.phonefs.providers.BatteryProvider
 import com.kyufie.phonefs.providers.BluetoothProvider
+import com.kyufie.phonefs.providers.ButtonHub
+import com.kyufie.phonefs.providers.ButtonProvider
 import com.kyufie.phonefs.providers.CameraProvider
 import com.kyufie.phonefs.providers.CellularProvider
 import com.kyufie.phonefs.providers.ConnectivityProvider
@@ -116,7 +120,10 @@ class PhoneFsService : Service() {
                 NotificationProvider(applicationContext),
                 CameraProvider(applicationContext),
                 MediaProvider(applicationContext),
-                TileProvider(subtitleSupported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q)
+                TileProvider(subtitleSupported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q),
+                ButtonProvider(
+                    cameraSupported = KeyCharacterMap.deviceHasKey(KeyEvent.KEYCODE_CAMERA)
+                )
             ),
             permissionChecker = AppPermissionRegistry.checker(applicationContext)
         ).also { vfs = it }
@@ -350,6 +357,7 @@ class PhoneFsService : Service() {
         )
         _status.value = next
         TileHub.shared.setOnline(running)
+        ButtonHub.shared.setOnline(running)
         broadcastStatus(next)
     }
 

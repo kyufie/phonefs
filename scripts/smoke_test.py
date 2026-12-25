@@ -50,7 +50,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument(
         "--readonly",
         action="store_true",
-        help="Skip checks that mutate device/emulator state (/screen, /flashlight, /notification, /tile)",
+        help="Skip checks that mutate device/emulator state (/screen, /flashlight, /notification, /tile, /button)",
     )
     parser.add_argument(
         "--strict-hardware",

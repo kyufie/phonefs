@@ -42,6 +42,10 @@ object VfsPermissions {
         id = "notification_listener",
         description = "Read and dismiss device notifications, and control media playback"
     )
+    val ACCESSIBILITY = VfsPermission(
+        id = "accessibility",
+        description = "Detect and intercept hardware button presses"
+    )
     val POST_NOTIFICATIONS = VfsPermission(
         id = "post_notifications",
         description = "Post notifications"

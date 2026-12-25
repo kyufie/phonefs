@@ -30,6 +30,7 @@ Once you open the app and start the server, your phone exposes its battery, sens
 - See what's playing and control playback
 - View system info
 - Trigger your own scripts from Quick Settings tiles
+- React to the volume buttons
 - And more
 
 Almost every folder includes an auto-generated `README` file. Whenever you aren't sure what a file does, whether you can change it or what permission it requires, just run `cat README` in that folder.
