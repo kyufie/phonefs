@@ -97,4 +97,13 @@
     <string name="action_close">Close</string>
     <string name="channel_boot_failure">Start at boot failures</string>
     <string name="notification_boot_failure_title">SSH server didn’t start at boot</string>
+    <string name="label_host_key">Host key</string>
+    <string name="action_copy">Copy</string>
+    <string name="action_regenerate">Regenerate</string>
+    <string name="action_regenerate_only">Regenerate only</string>
+    <string name="action_regenerate_restart">Regenerate and restart</string>
+    <string name="msg_host_key_copied">Host key fingerprint copied</string>
+    <string name="msg_host_key_regenerated">Host key regenerated</string>
+    <string name="dialog_regenerate_host_key_title">Regenerate host key?</string>
+    <string name="dialog_regenerate_host_key_message">Existing SSH clients will see a host key change warning until they update their known_hosts.</string>
 </resources>

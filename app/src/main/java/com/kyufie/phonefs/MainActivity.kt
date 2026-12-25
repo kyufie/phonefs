@@ -27,6 +27,7 @@ import com.kyufie.phonefs.service.BootStartSetting
 import com.kyufie.phonefs.service.PhoneFsService
 import com.kyufie.phonefs.ssh.AuthorizedKeyItem
 import com.kyufie.phonefs.ssh.AuthorizedKeyStore
+import com.kyufie.phonefs.ssh.HostKeyManager
 import com.kyufie.phonefs.ssh.ListenAddressValidator
 import com.kyufie.phonefs.ssh.NetworkInterfaceOption
 import com.kyufie.phonefs.ssh.ServerConfigStore
@@ -46,12 +47,14 @@ class MainActivity : ComponentActivity() {
 
     private lateinit var keyStore: AuthorizedKeyStore
     private lateinit var serverConfigStore: ServerConfigStore
+    private lateinit var hostKeyManager: HostKeyManager
 
     private var serviceStatus by mutableStateOf(PhoneFsService.ServiceStatus())
     private var listenConfig by mutableStateOf(ServerListenConfig())
     private var interfaceOptions by mutableStateOf<List<NetworkInterfaceOption>>(emptyList())
     private var permissionItems by mutableStateOf<List<PermissionItemUi>>(emptyList())
     private var authorizedKeys by mutableStateOf<List<AuthorizedKeyItem>>(emptyList())
+    private var hostKeyFingerprint by mutableStateOf("")
 
     private var scopeEntries by mutableStateOf<List<String>>(emptyList())
     private var isRestartPending = false
@@ -105,6 +108,7 @@ class MainActivity : ComponentActivity() {
         OsUtils.setAndroid(true)
         keyStore = AuthorizedKeyStore(applicationContext)
         serverConfigStore = ServerConfigStore(applicationContext)
+        hostKeyManager = HostKeyManager(applicationContext)
 
         if (!AppPermissionRegistry.POST_NOTIFICATIONS.isGranted(this)) {
             AppPermissionRegistry.POST_NOTIFICATIONS.request(this)
@@ -138,6 +142,17 @@ class MainActivity : ComponentActivity() {
                     },
                     onRequestOverlayPermission = {
                         AppPermissionRegistry.DRAW_OVERLAYS.request(this)
+                    },
+                    onRegenerateHostKey = { restart ->
+                        lifecycleScope.launch {
+                            hostKeyFingerprint = withContext(Dispatchers.IO) {
+                                hostKeyManager.regenerateKeyPair()
+                            }
+                            if (restart) {
+                                isRestartPending = true
+                                stopPhoneFsService()
+                            }
+                        }
                     }
                 )
             }
@@ -207,7 +222,8 @@ class MainActivity : ComponentActivity() {
                         interfaceOptions = interfaceOptions,
                         isBatteryOptimizationExempt = batteryOptimizationExempt,
                         startAtBoot = startAtBoot,
-                        canDrawOverlays = canDrawOverlays
+                        canDrawOverlays = canDrawOverlays,
+                        hostKeyFingerprint = hostKeyFingerprint
                     ),
                     serverError = serviceStatus.lastError,
                     onDismissServerError = ::clearServerError,
@@ -315,18 +331,20 @@ class MainActivity : ComponentActivity() {
     private fun refreshUi() {
         startAtBoot = BootStartSetting.isEnabled(this)
         lifecycleScope.launch {
-            val (config, interfaces, permissions, keys) = withContext(Dispatchers.IO) {
+            val snapshot = withContext(Dispatchers.IO) {
                 UiSnapshot(
                     listenConfig = serverConfigStore.getConfig(),
                     interfaceOptions = ListenAddressValidator.listActiveInterfaceOptions(),
                     permissionItems = loadPermissionItems(),
-                    authorizedKeys = keyStore.getKeyItems()
+                    authorizedKeys = keyStore.getKeyItems(),
+                    hostKeyFingerprint = hostKeyManager.getSha256Fingerprint()
                 )
             }
-            listenConfig = config
-            interfaceOptions = interfaces
-            permissionItems = permissions
-            authorizedKeys = keys
+            listenConfig = snapshot.listenConfig
+            interfaceOptions = snapshot.interfaceOptions
+            permissionItems = snapshot.permissionItems
+            authorizedKeys = snapshot.authorizedKeys
+            hostKeyFingerprint = snapshot.hostKeyFingerprint
         }
     }
 
@@ -371,6 +389,7 @@ class MainActivity : ComponentActivity() {
         val listenConfig: ServerListenConfig,
         val interfaceOptions: List<NetworkInterfaceOption>,
         val permissionItems: List<PermissionItemUi>,
-        val authorizedKeys: List<AuthorizedKeyItem>
+        val authorizedKeys: List<AuthorizedKeyItem>,
+        val hostKeyFingerprint: String
     )
 }

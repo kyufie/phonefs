@@ -33,7 +33,8 @@ data class ServerUiState(
     val interfaceOptions: List<NetworkInterfaceOption>,
     val isBatteryOptimizationExempt: Boolean = true,
     val startAtBoot: Boolean = false,
-    val canDrawOverlays: Boolean = false
+    val canDrawOverlays: Boolean = false,
+    val hostKeyFingerprint: String = ""
 )
 
 data class ServerCallbacks(
@@ -44,13 +45,15 @@ data class ServerCallbacks(
     val onRefreshInterfaces: () -> Unit,
     val onRequestBatteryOptimizationExemption: () -> Unit,
     val onSetStartAtBoot: (Boolean) -> Unit,
-    val onRequestOverlayPermission: () -> Unit
+    val onRequestOverlayPermission: () -> Unit,
+    val onRegenerateHostKey: (restart: Boolean) -> Unit
 )
 
 @Composable
 fun ServerStatusCard(
     state: ServerUiState,
-    callbacks: ServerCallbacks
+    callbacks: ServerCallbacks,
+    onShowSnackbar: (String) -> Unit
 ) {
     var listenMenuExpanded by remember { mutableStateOf(false) }
     var pendingPublicHost by remember { mutableStateOf<String?>(null) }
@@ -171,6 +174,14 @@ fun ServerStatusCard(
             canDrawOverlays = state.canDrawOverlays,
             onCheckedChange = callbacks.onSetStartAtBoot,
             onRequestOverlayPermission = callbacks.onRequestOverlayPermission
+        )
+
+        HostKeyRow(
+            fingerprint = state.hostKeyFingerprint,
+            isServerRunning = state.isRunning,
+            isTransitioning = state.isTransitioning,
+            onRegenerate = callbacks.onRegenerateHostKey,
+            onShowSnackbar = onShowSnackbar
         )
 
         Spacer(modifier = Modifier.height(8.dp))

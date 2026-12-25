@@ -184,7 +184,8 @@ fun MainScreen(
                 item(key = "server") {
                     ServerStatusCard(
                         state = serverState,
-                        callbacks = serverCallbacks
+                        callbacks = serverCallbacks,
+                        onShowSnackbar = showSnackbar
                     )
                 }
 
