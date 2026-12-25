@@ -71,15 +71,15 @@ def _check_readmes_recursive(ctx: SmokeContext) -> None:
         ctx.assert_in("Capabilities: r = read, w = write, o = watch", content, readme_path)
 
         documented_names: set[str] = set()
-        in_permissions_footer = False
+        in_footer = False
         for raw_line in content.splitlines():
             line = raw_line.strip()
             if not line:
                 continue
-            if line == "Permissions:":
-                in_permissions_footer = True
+            if line in ("Permissions:", "Actions:"):
+                in_footer = True
                 continue
-            if in_permissions_footer or line.startswith(("phonefs ", "Commands:", "Capabilities:", "Permissions:")):
+            if in_footer or line.startswith(("phonefs ", "Commands:", "Capabilities:", "Permissions:")):
                 continue
             match = README_ENTRY_RE.match(line)
             ctx.assert_true(match is not None, f"Malformed README line in {readme_path}: {line!r}")

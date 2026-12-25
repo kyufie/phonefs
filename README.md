@@ -30,6 +30,7 @@ Once you open the app and start the server, your phone exposes its battery, sens
 - See what's playing and control playback
 - View system info
 - Trigger your own scripts from Quick Settings tiles
+- Trigger vibrations
 - React to the volume buttons
 - And more
 

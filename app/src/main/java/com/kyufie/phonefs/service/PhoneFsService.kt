@@ -39,6 +39,7 @@ import com.kyufie.phonefs.providers.SensorDriver
 import com.kyufie.phonefs.providers.SystemProvider
 import com.kyufie.phonefs.providers.TileHub
 import com.kyufie.phonefs.providers.TileProvider
+import com.kyufie.phonefs.providers.VibratorProvider
 import com.kyufie.phonefs.providers.WifiProvider
 import com.kyufie.phonefs.ssh.AuthorizedKeyStore
 import com.kyufie.phonefs.ssh.ListenAddressValidator
@@ -121,6 +122,7 @@ class PhoneFsService : Service() {
                 CameraProvider(applicationContext),
                 MediaProvider(applicationContext),
                 TileProvider(subtitleSupported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q),
+                VibratorProvider(applicationContext),
                 ButtonProvider(
                     cameraSupported = KeyCharacterMap.deviceHasKey(KeyEvent.KEYCODE_CAMERA)
                 )

@@ -18,6 +18,7 @@ from smoke.checks import (
     sensors,
     system,
     tile,
+    vibrator,
     wifi,
 )
 
@@ -30,6 +31,7 @@ ALL_SUITES: list[ProviderSuite] = [
     camera.SUITE,
     notification.SUITE,
     tile.SUITE,
+    vibrator.SUITE,
     button.SUITE,
     media.SUITE,
     sensors.SUITE,
