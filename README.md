@@ -1,25 +1,39 @@
 # phonefs
 
-**phonefs** gives you a sysfs-style way to inspect and control your Android phone from your computer (or locally if you prefer). It uses SSH, so you get auth and encryption for free and most information can be read without additional parsing.
+**phonefs** gives you a sysfs-style way to inspect and control your Android phone from your computer (or locally if you prefer). It uses SSH, which means you get auth and encryption for free. And most information can be read without much parsing.
 
-Once you open the app and start the server, your phone exposes its battery, sensors, network status, etc. as files and folders over SSH. You can read, write, watch them for changes.
-
-## Getting Started
-
-1. Open **phonefs** on your phone and add your OpenSSH public key under **Authorized Keys**.
-2. Tap **Start** in the app. By default, **phonefs** listens locally on `127.0.0.1:2222`.
-3. Connect from your computer or locally (e.g. with Termux)
-   Open an interactive shell (change localhost to your phone's IP if connecting remotely):
-
-   ```bash
-   ssh -p 2222 localhost
-   ```
-
-   Or run a quick one-off command:
-
-   ```bash
-   ssh -p 2222 localhost cat /battery/capacity
-   ```
+Once you open the app and start the server, your phone exposes its battery, sensors, network status, etc. as files and folders over SSH that you can explore using the interactive shell.
+```
+/
+├── battery/
+│   ├── capacity                # Remaining charge (0-100%)
+│   ├── status                  # charging, discharging, full, ...
+│   ├── plugged                 # none, ac, usb, wireless, dock
+│   └── temperature             # Battery temperature (°C)
+├── button/
+│   ├── events                  # Watch hardware button press/release events
+│   ├── volume_up/
+│   │   ├── events              # Volume up button events
+│   │   └── grab                # Intercept button instead of passing to Android
+│   └── volume_down/ ...
+├── camera/
+│   ├── default/
+│   │   ├── capture_<format>    # Take a photo
+│   │   ├── resolutions_<format> # Supported dimensions
+│   │   └── flash/
+│   │       ├── enabled         # Toggle torch (true/false)
+│   │       └── strength        # Torch brightness level
+│   └── back/, front/ ...
+├── sensors/
+│   ├── accelerometer/default/value
+│   ├── light/default/value
+│   ├── proximity/default/value
+│   └── ...
+├── notification/
+│   ├── ...
+...
+```
+You can read, write, or watch for changes on each file.
 
 ## What You Can Do
 
@@ -34,9 +48,35 @@ Once you open the app and start the server, your phone exposes its battery, sens
 - React to the volume buttons
 - And more
 
-Almost every folder includes an auto-generated `README` file. Whenever you aren't sure what a file does, whether you can change it or what permission it requires, just run `cat README` in that folder.
+## Getting Started
+
+1. Open **phonefs** on your phone and add your OpenSSH public key under **Authorized Keys**.
+2. Tap **Start** in the app. By default, **phonefs** listens locally on `127.0.0.1:2222`.
+3. Connect from your computer or locally (e.g. with Termux)
+
+   Open an interactive shell (change localhost to your phone's IP if connecting remotely):
+   
+   ```bash
+   ssh -p 2222 localhost
+   ```  
+   
+   Or run a quick one-off command:
+   
+   ```bash
+   # Watch for changes in battery capacity
+   ssh -p 2222 localhost watch /battery/capacity
+   ```
 
 ## Examples
+
+See what's available in any folder:
+
+```bash
+# List what's available in the root directory
+ls /
+# Read the included documentation for what's available under /system
+cat /system/README
+```
 
 Check your battery level and status:
 
@@ -63,7 +103,7 @@ action /notification/post "Hello from SSH"
 watch /notification/events
 ```
 
-Pause the music or jump to 1:30 (requires Notification Access):
+Pause the music or jump to 1:30:
 
 ```bash
 cat /media/title /media/artist
@@ -77,13 +117,6 @@ Set up a Quick Settings tile and wait for taps (add the **PhoneFS 1** tile from 
 write /tile/1/label "Desk lamp"
 write /tile/1/icon lightbulb
 watch /tile/1/events
-```
-
-See what's available in any folder:
-
-```bash
-ls /system
-cat /system/README
 ```
 
 List available commands:
@@ -119,4 +152,4 @@ If you want to build or test the app yourself:
 
 ## Afterword
 
-This app is still very early in development. Any bug report or feedback is welcome.
+This app is still very early in development. I haven't done thorough testing against old Android versions yet. Any bug report or feedback is welcome.
