@@ -292,10 +292,10 @@ class MainActivity : ComponentActivity() {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         // Stops here if precise location was refused.
         if (requestCode == AppPermissionRegistry.REQUEST_LOCATION_THEN_BACKGROUND &&
-            AppPermissionRegistry.ACCESS_FINE_LOCATION.isGranted(this) &&
-            !AppPermissionRegistry.ACCESS_BACKGROUND_LOCATION.isGranted(this)
+            AppPermissionRegistry.isForegroundLocationGranted(this) &&
+            !AppPermissionRegistry.ACCESS_FINE_LOCATION.isGranted(this)
         ) {
-            AppPermissionRegistry.ACCESS_BACKGROUND_LOCATION.request(this)
+            AppPermissionRegistry.ACCESS_FINE_LOCATION.request(this)
         }
         if (serviceStatus.running) {
             updateForegroundService()

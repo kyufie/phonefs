@@ -224,8 +224,7 @@ class PhoneFsService : Service() {
         if (!AppPermissionRegistry.CAMERA.isGranted(this)) return
         val types = foregroundServiceTypes(
             sdk = Build.VERSION.SDK_INT,
-            hasLocation = AppPermissionRegistry.ACCESS_FINE_LOCATION.isGranted(this) &&
-                AppPermissionRegistry.ACCESS_BACKGROUND_LOCATION.isGranted(this),
+            hasLocation = AppPermissionRegistry.ACCESS_FINE_LOCATION.isGranted(this),
             hasCamera = true,
             fromBoot = false
         ) ?: return
@@ -381,14 +380,16 @@ class PhoneFsService : Service() {
     }
 
     private fun promoteToForeground(notification: Notification, fromBoot: Boolean) {
-        fun types(hasCamera: Boolean) = foregroundServiceTypes(
-            sdk = Build.VERSION.SDK_INT,
-            hasLocation = AppPermissionRegistry.ACCESS_FINE_LOCATION.isGranted(applicationContext),
-            hasCamera = hasCamera,
-            fromBoot = fromBoot,
-            hasBackgroundLocation =
-                AppPermissionRegistry.ACCESS_BACKGROUND_LOCATION.isGranted(applicationContext)
-        )
+        fun types(hasCamera: Boolean): Int? {
+            val hasLocation = AppPermissionRegistry.ACCESS_FINE_LOCATION.isGranted(applicationContext)
+            return foregroundServiceTypes(
+                sdk = Build.VERSION.SDK_INT,
+                hasLocation = hasLocation,
+                hasCamera = hasCamera,
+                fromBoot = fromBoot,
+                hasBackgroundLocation = hasLocation
+            )
+        }
 
         val hasCamera = AppPermissionRegistry.CAMERA.isGranted(applicationContext)
         val preferred = types(hasCamera)

@@ -147,7 +147,7 @@ object AppPermissionRegistry {
         intentFactory = { Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS) }
     )
 
-    val ACCESS_FINE_LOCATION: AppPermission = RuntimePermission(
+    private val foregroundLocation = RuntimePermission(
         permission = VfsPermissions.ACCESS_FINE_LOCATION,
         manifestPermission = Manifest.permission.ACCESS_FINE_LOCATION,
         requestCode = 101,
@@ -155,22 +155,27 @@ object AppPermissionRegistry {
         alsoRequest = listOf(Manifest.permission.ACCESS_COARSE_LOCATION)
     )
 
-    /** Android only grants this after the foreground location permission. */
     @SuppressLint("InlinedApi")
-    val ACCESS_BACKGROUND_LOCATION: AppPermission = object : AppPermission {
-        private val runtime = RuntimePermission(
-            permission = VfsPermission(
-                id = "access_background_location",
-                description = "Read location-dependent state after a boot start"
-            ),
-            manifestPermission = Manifest.permission.ACCESS_BACKGROUND_LOCATION,
-            requestCode = 106,
-            minSdk = Build.VERSION_CODES.Q
-        )
-        override val permission = runtime.permission
+    private val backgroundLocation = RuntimePermission(
+        permission = VfsPermissions.ACCESS_FINE_LOCATION,
+        manifestPermission = Manifest.permission.ACCESS_BACKGROUND_LOCATION,
+        requestCode = 106,
+        minSdk = Build.VERSION_CODES.Q
+    )
+
+    fun isForegroundLocationGranted(context: Context): Boolean =
+        foregroundLocation.isGranted(context)
+
+    /**
+     * Unified location permission requiring both foreground (fine) and background ("Allow all the time")
+     * location access on Android 10+.
+     */
+    @SuppressLint("InlinedApi")
+    val ACCESS_FINE_LOCATION: AppPermission = object : AppPermission {
+        override val permission = VfsPermissions.ACCESS_FINE_LOCATION
 
         override fun isGranted(context: Context): Boolean =
-            ACCESS_FINE_LOCATION.isGranted(context) && runtime.isGranted(context)
+            foregroundLocation.isGranted(context) && backgroundLocation.isGranted(context)
 
         override fun request(activity: ComponentActivity) {
             val location = arrayOf(
@@ -184,7 +189,7 @@ object AppPermissionRegistry {
                     location + Manifest.permission.ACCESS_BACKGROUND_LOCATION,
                     106
                 )
-                ACCESS_FINE_LOCATION.isGranted(activity) -> runtime.request(activity)
+                foregroundLocation.isGranted(activity) -> backgroundLocation.request(activity)
                 else -> ActivityCompat.requestPermissions(
                     activity,
                     location,
@@ -230,7 +235,6 @@ object AppPermissionRegistry {
         NOTIFICATION_LISTENER,
         ACCESSIBILITY,
         ACCESS_FINE_LOCATION,
-        ACCESS_BACKGROUND_LOCATION,
         BLUETOOTH_CONNECT,
         BLUETOOTH_SCAN,
         READ_PHONE_STATE,

@@ -27,7 +27,7 @@ object VfsPermissions {
     )
     val ACCESS_FINE_LOCATION = VfsPermission(
         id = "access_fine_location",
-        description = "Access precise location for Wi-Fi details"
+        description = "Access precise location (including in background) for Wi-Fi details and boot start"
     )
     val BLUETOOTH_CONNECT = VfsPermission(
         id = "bluetooth_connect",
