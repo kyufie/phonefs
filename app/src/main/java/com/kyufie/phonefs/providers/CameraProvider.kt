@@ -10,6 +10,7 @@ import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraDevice
 import android.hardware.camera2.CameraManager
 import android.hardware.camera2.CaptureRequest
+import android.hardware.camera2.CaptureResult
 import android.hardware.camera2.DngCreator
 import android.hardware.camera2.TotalCaptureResult
 import android.hardware.camera2.params.OutputConfiguration
@@ -190,6 +191,9 @@ class AndroidCameraSource(context: Context) : CameraSource {
         val androidFormat = imageFormatFor(format, characteristics)
             ?: throw IllegalStateException("${format.label} is not supported on camera '$id'")
         val reader = ImageReader.newInstance(size.width, size.height, androidFormat, 1)
+        val previewReader = selectPreviewSize(characteristics)?.let { previewSize ->
+            ImageReader.newInstance(previewSize.width, previewSize.height, ImageFormat.YUV_420_888, 2)
+        }
         val capturedImage = AtomicReference<Image?>()
         try {
             val opened = CountDownLatch(1)
@@ -228,20 +232,35 @@ class AndroidCameraSource(context: Context) : CameraSource {
                     sessionReady.countDown()
                 }
             }
+            val surfaces = buildList {
+                add(reader.surface)
+                previewReader?.let { add(it.surface) }
+            }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                 val config = SessionConfiguration(
                     SessionConfiguration.SESSION_REGULAR,
-                    listOf(OutputConfiguration(reader.surface)),
+                    surfaces.map { OutputConfiguration(it) },
                     Executor { handler.post(it) },
                     sessionCallback
                 )
                 openedCamera.createCaptureSession(config)
             } else {
                 @Suppress("DEPRECATION")
-                openedCamera.createCaptureSession(listOf(reader.surface), sessionCallback, handler)
+                openedCamera.createCaptureSession(surfaces, sessionCallback, handler)
             }
             check(sessionReady.await(10, TimeUnit.SECONDS)) { "Timed out configuring camera" }
             sessionError.get()?.let { throw it }
+            val openedSession = checkNotNull(session)
+            if (previewReader != null) {
+                runPreviewAndPrecapture(
+                    camera = openedCamera,
+                    session = openedSession,
+                    previewReader = previewReader,
+                    flash = flash,
+                    characteristics = characteristics,
+                    handler = handler
+                )
+            }
             val imageLatch = CountDownLatch(1)
             val resultLatch = CountDownLatch(1)
             val captureResult = AtomicReference<TotalCaptureResult?>()
@@ -254,17 +273,9 @@ class AndroidCameraSource(context: Context) : CameraSource {
                 if (format.supportsQuality && quality != null) {
                     set(CaptureRequest.JPEG_QUALITY, quality.toByte())
                 }
-                if (flash == "torch") {
-                    set(CaptureRequest.FLASH_MODE, CaptureRequest.FLASH_MODE_TORCH)
-                } else {
-                    set(CaptureRequest.CONTROL_AE_MODE, when (flash) {
-                        "auto" -> CaptureRequest.CONTROL_AE_MODE_ON_AUTO_FLASH
-                        "on" -> CaptureRequest.CONTROL_AE_MODE_ON_ALWAYS_FLASH
-                        else -> CaptureRequest.CONTROL_AE_MODE_ON
-                    })
-                }
+                configureFlashAndAe(this, flash, characteristics)
             }.build()
-            session!!.capture(request, object : CameraCaptureSession.CaptureCallback() {
+            openedSession.capture(request, object : CameraCaptureSession.CaptureCallback() {
                 override fun onCaptureCompleted(
                     session: CameraCaptureSession,
                     request: CaptureRequest,
@@ -294,6 +305,10 @@ class AndroidCameraSource(context: Context) : CameraSource {
             } catch (_: Exception) {
             }
             try {
+                session?.stopRepeating()
+            } catch (_: Exception) {
+            }
+            try {
                 session?.close()
             } catch (_: Exception) {
             }
@@ -301,9 +316,145 @@ class AndroidCameraSource(context: Context) : CameraSource {
                 device?.close()
             } catch (_: Exception) {
             }
+            previewReader?.close()
             reader.close()
             thread.quitSafely()
             thread.join(1000)
+        }
+    }
+
+    private fun selectPreviewSize(characteristics: CameraCharacteristics): Size? {
+        val sizes = characteristics
+            .get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)
+            ?.getOutputSizes(ImageFormat.YUV_420_888)
+            .orEmpty()
+        return sizes.filter { it.width <= 640 && it.height <= 480 }
+            .maxByOrNull { it.width * it.height }
+            ?: sizes.minByOrNull { it.width * it.height }
+    }
+
+    private fun configureFlashAndAe(
+        builder: CaptureRequest.Builder,
+        flash: String,
+        characteristics: CameraCharacteristics
+    ) {
+        val aeModes = characteristics.get(CameraCharacteristics.CONTROL_AE_AVAILABLE_MODES) ?: intArrayOf()
+        when (flash) {
+            "torch" -> {
+                builder.set(CaptureRequest.CONTROL_AE_MODE, CaptureRequest.CONTROL_AE_MODE_ON)
+                builder.set(CaptureRequest.FLASH_MODE, CaptureRequest.FLASH_MODE_TORCH)
+            }
+            "on" -> {
+                if (CaptureRequest.CONTROL_AE_MODE_ON_ALWAYS_FLASH in aeModes) {
+                    builder.set(CaptureRequest.CONTROL_AE_MODE, CaptureRequest.CONTROL_AE_MODE_ON_ALWAYS_FLASH)
+                } else {
+                    builder.set(CaptureRequest.CONTROL_AE_MODE, CaptureRequest.CONTROL_AE_MODE_ON)
+                    builder.set(CaptureRequest.FLASH_MODE, CaptureRequest.FLASH_MODE_SINGLE)
+                }
+            }
+            "auto" -> {
+                if (CaptureRequest.CONTROL_AE_MODE_ON_AUTO_FLASH in aeModes) {
+                    builder.set(CaptureRequest.CONTROL_AE_MODE, CaptureRequest.CONTROL_AE_MODE_ON_AUTO_FLASH)
+                } else {
+                    builder.set(CaptureRequest.CONTROL_AE_MODE, CaptureRequest.CONTROL_AE_MODE_ON)
+                }
+            }
+            else -> {
+                builder.set(CaptureRequest.CONTROL_AE_MODE, CaptureRequest.CONTROL_AE_MODE_ON)
+                builder.set(CaptureRequest.FLASH_MODE, CaptureRequest.FLASH_MODE_OFF)
+            }
+        }
+    }
+
+    private fun runPreviewAndPrecapture(
+        camera: CameraDevice,
+        session: CameraCaptureSession,
+        previewReader: ImageReader,
+        flash: String,
+        characteristics: CameraCharacteristics,
+        handler: Handler
+    ) {
+        previewReader.setOnImageAvailableListener({ source ->
+            try {
+                source.acquireLatestImage()?.close()
+            } catch (_: Exception) {
+            }
+        }, handler)
+
+        val previewRequest = camera.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW).apply {
+            addTarget(previewReader.surface)
+            configureFlashAndAe(this, flash, characteristics)
+        }.build()
+
+        val needsPrecapture = flash == "on" || flash == "auto"
+        val warmupLatch = CountDownLatch(1)
+        val precaptureLatch = CountDownLatch(1)
+        var precaptureRequest: CaptureRequest? = null
+        var precaptureFrameNumber = Long.MAX_VALUE
+        var warmupFrames = 0
+        var sawPrecapture = false
+        var framesSincePrecapture = 0
+
+        val callback = object : CameraCaptureSession.CaptureCallback() {
+            override fun onCaptureStarted(
+                session: CameraCaptureSession,
+                request: CaptureRequest,
+                timestamp: Long,
+                frameNumber: Long
+            ) {
+                if (request === precaptureRequest) {
+                    precaptureFrameNumber = frameNumber
+                }
+            }
+
+            override fun onCaptureCompleted(
+                session: CameraCaptureSession,
+                request: CaptureRequest,
+                result: TotalCaptureResult
+            ) {
+                val aeState = result.get(CaptureResult.CONTROL_AE_STATE)
+                val settled = aeState == null ||
+                    aeState == CaptureResult.CONTROL_AE_STATE_CONVERGED ||
+                    aeState == CaptureResult.CONTROL_AE_STATE_FLASH_REQUIRED ||
+                    aeState == CaptureResult.CONTROL_AE_STATE_LOCKED
+
+                warmupFrames++
+                if (warmupLatch.count > 0) {
+                    val warmupDone = when {
+                        needsPrecapture ->
+                            (warmupFrames >= 2 && aeState != CaptureResult.CONTROL_AE_STATE_INACTIVE) ||
+                                warmupFrames >= 5
+                        flash == "torch" ->
+                            (warmupFrames >= 3 && settled) || warmupFrames >= 12
+                        else ->
+                            (warmupFrames >= 2 && settled) || warmupFrames >= 10
+                    }
+                    if (warmupDone) warmupLatch.countDown()
+                }
+
+                if (needsPrecapture && precaptureLatch.count > 0 && result.frameNumber >= precaptureFrameNumber) {
+                    framesSincePrecapture++
+                    if (aeState == CaptureResult.CONTROL_AE_STATE_PRECAPTURE) {
+                        sawPrecapture = true
+                    } else if (sawPrecapture || (framesSincePrecapture >= 8 && settled)) {
+                        precaptureLatch.countDown()
+                    }
+                }
+            }
+        }
+
+        session.setRepeatingRequest(previewRequest, callback, handler)
+        warmupLatch.await(if (flash == "torch") 1500 else 1000, TimeUnit.MILLISECONDS)
+
+        if (needsPrecapture) {
+            val trigger = camera.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW).apply {
+                addTarget(previewReader.surface)
+                configureFlashAndAe(this, flash, characteristics)
+                set(CaptureRequest.CONTROL_AE_PRECAPTURE_TRIGGER, CaptureRequest.CONTROL_AE_PRECAPTURE_TRIGGER_START)
+            }.build()
+            precaptureRequest = trigger
+            session.capture(trigger, callback, handler)
+            precaptureLatch.await(3000, TimeUnit.MILLISECONDS)
         }
     }
 
