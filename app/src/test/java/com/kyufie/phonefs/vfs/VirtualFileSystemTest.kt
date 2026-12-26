@@ -230,6 +230,12 @@ class VirtualFileSystemTest {
                     override fun register(registry: VfsRegistry) {
                         registry.registerFile("/screen/brightness", FakeFileNode("100\n", writable = true))
                         registry.registerFile("/battery/capacity", FakeFileNode("85\n", writable = false))
+                        registry.registerFile("/camera/default/capture", object : FileNode {
+                            override val doc = "Capture photo"
+                            override val capabilities = setOf(VfsOperation.ACTION)
+                            override fun read() = throw UnsupportedOperationException()
+                            override fun action(args: ActionArgs) = ActionOutput.Text("ok")
+                        })
                     }
                 }
             )
@@ -238,9 +244,15 @@ class VirtualFileSystemTest {
         writableVfs.write("/screen/brightness", "/", "200\n")
         assertEquals("200\n", writableVfs.read("/screen/brightness"))
 
-        assertThrows(VfsException.UnsupportedWriteException::class.java) {
+        val readOnlyError = assertThrows(VfsException.UnsupportedWriteException::class.java) {
             writableVfs.write("/battery/capacity", "/", "50\n")
         }
+        assertEquals("/battery/capacity: Node does not support write", readOnlyError.message)
+
+        val actionOnlyError = assertThrows(VfsException.UnsupportedWriteException::class.java) {
+            writableVfs.write("/camera/default/capture", "/", "50\n")
+        }
+        assertEquals("/camera/default/capture: Node does not support write", actionOnlyError.message)
         assertThrows(VfsException.IsADirectoryException::class.java) {
             writableVfs.write("/screen", "/", "50\n")
         }

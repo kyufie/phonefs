@@ -245,7 +245,7 @@ class CommandRunnerTest {
 
         val (roRes, _, roErr) = runCmd("write /battery/capacity 50")
         assertEquals(1, roRes.exitCode)
-        assertTrue(roErr.contains("read-only"))
+        assertTrue(roErr.contains("does not support write"))
 
         assertEquals(127, runCmd("echo hello").first.exitCode)
         val (plainTextRes, _, plainTextErr) = runCmd("write /screen/brightness 80 > /screen/brightness")

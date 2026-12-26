@@ -24,7 +24,7 @@ sealed class VfsException(private val detail: String) : Exception(detail) {
     class IsADirectoryException : VfsException("Is a directory")
     class UnsupportedReadException : VfsException("Node does not support read")
     class UnsupportedWatchException : VfsException("Node does not support watch")
-    class UnsupportedWriteException : VfsException("Node is read-only")
+    class UnsupportedWriteException : VfsException("Node does not support write")
     class UnsupportedActionException : VfsException("Node does not support action")
     class UnsupportedNodeException : VfsException("Node is not supported by this device")
     class PermissionDeniedException(reason: String) : VfsException("Permission denied: $reason")

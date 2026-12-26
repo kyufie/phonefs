@@ -106,7 +106,7 @@ def _check_negative_commands(ctx: SmokeContext) -> None:
     ls_file = ctx.exec("ls /battery/capacity")
     ctx.assert_eq(ls_file.exit_code, 1, "ls file")
 
-    ctx.assert_write_rejected("/battery/capacity", "50", expected_exit=1)
+    ctx.assert_write_unsupported("/battery/capacity", "50")
 
     operator_text = ctx.exec("nonexistent_cmd >>")
     ctx.assert_eq(operator_text.exit_code, 127, "greater-than text is parsed as an ordinary argument")

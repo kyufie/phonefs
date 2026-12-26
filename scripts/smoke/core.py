@@ -487,6 +487,14 @@ class SmokeContext:
             f"cat {path} expected unsupported read error, got {out.stderr.strip()!r}",
         )
 
+    def assert_write_unsupported(self, path: str, value: str = "50") -> None:
+        out = self.exec(f"write {quote_vfs_arg(path)} {quote_vfs_arg(value)}")
+        self.assert_eq(out.exit_code, 1, f"write {path} exit code")
+        self.assert_true(
+            "does not support write" in out.stderr,
+            f"write {path} expected unsupported write error, got {out.stderr.strip()!r}",
+        )
+
     def assert_write_rejected(self, path: str, value: str, expected_exit: int = 1) -> None:
         out = self.exec(f"write {quote_vfs_arg(path)} {quote_vfs_arg(value)}")
         self.assert_eq(out.exit_code, expected_exit, f"rejected write to {path}")
