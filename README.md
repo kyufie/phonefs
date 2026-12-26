@@ -41,7 +41,6 @@ You can read, write, or watch for changes on each file.
 
 - Check your battery
 - Read hardware sensors
-- Inspect and tweak your screen
 - Monitor your connections
 - See what's playing and control playback
 - View system info
