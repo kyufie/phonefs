@@ -3,6 +3,7 @@
 **phonefs** gives you a sysfs-style way to inspect and control your Android phone from your computer (or locally if you prefer). It uses SSH, which means you get auth and encryption for free. And most information can be read without much parsing.
 
 Once you open the app and start the server, your phone exposes its battery, sensors, network status, etc. as files and folders over SSH that you can explore using the interactive shell.
+
 ```
 /
 ├── battery/
@@ -33,6 +34,7 @@ Once you open the app and start the server, your phone exposes its battery, sens
 │   ├── ...
 ...
 ```
+
 You can read, write, or watch for changes on each file.
 
 ## What You Can Do
@@ -55,13 +57,13 @@ You can read, write, or watch for changes on each file.
 3. Connect from your computer or locally (e.g. with Termux)
 
    Open an interactive shell (change localhost to your phone's IP if connecting remotely):
-   
+
    ```bash
    ssh -p 2222 localhost
    ```  
-   
+
    Or run a quick one-off command:
-   
+
    ```bash
    # Watch for changes in battery capacity
    ssh -p 2222 localhost watch /battery/capacity
@@ -140,6 +142,22 @@ Host phonefs
 ```
 
 After your first `ssh phonefs ...` command, next commands reuse the open connection immediately without waiting for a new SSH handshake.
+
+## About Exposing Your Server
+
+By default, **phonefs** binds to `127.0.0.1:2222`, meaning it is only reachable from the device itself or via a local tunnel such as `adb forward`.
+
+If you change the listen address to a specific network interface or `0.0.0.0` (all interfaces), the SSH server becomes reachable from other devices over Wi-Fi, hotspot, VPN, or mobile data.
+
+You should never expose the server to the broader network unless you really need it and that you know the risks involved and the ways to mitigate them.
+
+Although **phonefs** enforces key-only SSH authentication, anyone who has an authorized private key can read device state and trigger hardware or system controls for any Android permissions you've granted.
+
+Only add trusted OpenSSH public keys, and use key options (such as "Forced Command" or "Limit Access to Paths") to limit what a key can access.
+
+## Disclaimer
+
+**phonefs** is provided "as is", without warranty of any kind. You are solely responsible for how you configure, and use this app. The author is not responsible or liable for any damages, unauthorized access, data loss, hardware issues, or other consequences resulting from the use or misuse of **phonefs**.
 
 ## Building from Source
 
