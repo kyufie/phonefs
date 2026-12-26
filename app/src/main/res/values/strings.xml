@@ -108,4 +108,6 @@
     <string name="dialog_regenerate_host_key_message">Existing SSH clients will see a host key change warning until they update their known_hosts.</string>
     <string name="error_save_listen_host">Failed to save listen host</string>
     <string name="error_save_port">Failed to save port</string>
+    <string name="action_view_source_github">View source on GitHub</string>
+    <string name="url_github_repo" translatable="false">https://github.com/kyufie/phonefs</string>
 </resources>
