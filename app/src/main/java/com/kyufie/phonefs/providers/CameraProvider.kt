@@ -531,27 +531,27 @@ class CameraProvider(private val source: CameraSource) : VfsDriver {
             override val doc = "Whether the torch is turned on (true/false)"
             override val capabilities = setOf(VfsOperation.READ, VfsOperation.WRITE, VfsOperation.WATCH)
             override fun isSupported() = unit != null
-            override fun read() = "${torch!!.getState(unit!!.id).enabled}\n"
+            override fun read() = "${torch!!.getState(unit.id).enabled}\n"
             override fun validateInput(content: String) = ValueParsers.boolean("enabled")(content)
-            override fun writeValue(value: Boolean) = torch!!.setEnabled(unit!!.id, value)
-            override fun subscribe(emit: (String) -> Unit) = torch!!.watchState(unit!!.id) { emit(read()) }
+            override fun writeValue(value: Boolean) = torch!!.setEnabled(unit.id, value)
+            override fun subscribe(emit: (String) -> Unit) = torch!!.watchState(unit.id) { emit(read()) }
         })
         registry.registerFile("$base/available", object : FileNode {
             override val doc = "Whether the torch is currently usable (true/false)"; override val capabilities = setOf(VfsOperation.READ, VfsOperation.WATCH)
             override fun isSupported() = unit != null
             override fun requiredPermissions(op: VfsOperation) = permission
-            override fun read() = "${torch!!.getState(unit!!.id).available}\n"
-            override fun subscribe(emit: (String) -> Unit) = torch!!.watchState(unit!!.id) { emit(read()) }
+            override fun read() = "${torch!!.getState(unit.id).available}\n"
+            override fun subscribe(emit: (String) -> Unit) = torch!!.watchState(unit.id) { emit(read()) }
         })
         val adjustable = unit?.maxStrength?.let { it > 1 } == true
         registry.registerFile("$base/strength", object : WritableFileNode<Int> {
             override val doc = "Torch brightness level"; override val capabilities = setOf(VfsOperation.READ, VfsOperation.WRITE, VfsOperation.WATCH)
             override fun isSupported() = adjustable
             override fun requiredPermissions(op: VfsOperation) = permission
-            override fun read() = "${torch!!.getState(unit!!.id).strength}\n"
+            override fun read() = "${torch!!.getState(unit.id).strength}\n"
             override fun validateInput(content: String) = ValueParsers.integer("strength", 0..(unit?.maxStrength ?: 0))(content)
-            override fun writeValue(value: Int) = torch!!.setStrength(unit!!.id, value)
-            override fun subscribe(emit: (String) -> Unit) = torch!!.watchState(unit!!.id) { emit(read()) }
+            override fun writeValue(value: Int) = torch!!.setStrength(unit.id, value)
+            override fun subscribe(emit: (String) -> Unit) = torch!!.watchState(unit.id) { emit(read()) }
         })
         registry.registerFile("$base/max_strength", object : FileNode {
             override val doc = "Maximum supported torch brightness level"

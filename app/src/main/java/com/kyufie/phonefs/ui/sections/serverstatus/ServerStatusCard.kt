@@ -61,15 +61,22 @@ fun ServerStatusCard(
     var portError by remember { mutableStateOf<String?>(null) }
     val focusManager = LocalFocusManager.current
 
+    val saveHostError = stringResource(R.string.error_save_listen_host)
+    val savePortError = stringResource(R.string.error_save_port)
+
     fun applyHostSelection(host: String) {
-        callbacks.onSelectListenHost(host)
+        callbacks.onSelectListenHost(host).onFailure { err ->
+            onShowSnackbar(err.message ?: saveHostError)
+        }
     }
 
     fun commitPortIfValid() {
         ListenAddressValidator.validatePort(portInput).onSuccess { validPort ->
             portError = null
             if (validPort != state.listenConfig.port) {
-                callbacks.onSavePort(validPort)
+                callbacks.onSavePort(validPort).onFailure { err ->
+                    portError = err.message ?: savePortError
+                }
             }
         }
     }

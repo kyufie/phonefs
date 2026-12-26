@@ -1,5 +1,6 @@
 package com.kyufie.phonefs.service
 
+import android.annotation.SuppressLint
 import android.content.pm.ServiceInfo
 import android.os.Build
 
@@ -10,6 +11,9 @@ import android.os.Build
  * A start from boot can't include the camera, and can include location only with
  * "Allow all the time".
  */
+// Each FOREGROUND_SERVICE_TYPE_* constant is guarded by `sdk` (Build.VERSION.SDK_INT in production,
+// parameterized for JVM unit tests).
+@SuppressLint("InlinedApi")
 internal fun foregroundServiceTypes(
     sdk: Int,
     hasLocation: Boolean,
