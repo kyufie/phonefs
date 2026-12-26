@@ -106,7 +106,7 @@ object AppPermissionRegistry {
     val DRAW_OVERLAYS: AppPermission = SettingsIntentPermission(
         permission = VfsPermission(
             id = "system_alert_window",
-            description = "Appear on top, to restore certain features after a boot start"
+            description = "Appear on top of other apps"
         ),
         checker = { context -> Settings.canDrawOverlays(context) },
         intentFactory = { context ->
