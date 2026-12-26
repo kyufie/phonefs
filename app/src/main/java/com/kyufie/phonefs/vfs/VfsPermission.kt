@@ -53,4 +53,8 @@ object VfsPermissions {
         id = "post_notifications",
         description = "Post notifications"
     )
+    val ACTIVITY_RECOGNITION = VfsPermission(
+        id = "activity_recognition",
+        description = "Detect physical movements"
+    )
 }

@@ -12,6 +12,8 @@ import com.kyufie.phonefs.vfs.FileNode
 import com.kyufie.phonefs.vfs.StaticFileNode
 import com.kyufie.phonefs.vfs.VfsDriver
 import com.kyufie.phonefs.vfs.VfsOperation
+import com.kyufie.phonefs.vfs.VfsPermission
+import com.kyufie.phonefs.vfs.VfsPermissions
 import com.kyufie.phonefs.vfs.VfsRegistry
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.TimeUnit
@@ -22,7 +24,8 @@ data class SensorSpec(
     val type: Int,
     val dirName: String,
     val description: String,
-    val valueCount: Int = 1
+    val valueCount: Int = 1,
+    val requiredPermissions: Set<VfsPermission> = emptySet()
 ) {
     fun format(values: FloatArray): String {
         val count = minOf(valueCount, values.size)
@@ -39,8 +42,8 @@ class SensorDriver(
     private val specs: List<SensorSpec> = DEFAULT_SPECS
 ) : VfsDriver {
 
-    private val sensorManager: SensorManager by lazy {
-        context.getSystemService(Context.SENSOR_SERVICE) as SensorManager
+    private val sensorManager: SensorManager? by lazy {
+        context.getSystemService(Context.SENSOR_SERVICE) as? SensorManager
     }
 
     private val sensorHandler: Handler by lazy {
@@ -49,8 +52,9 @@ class SensorDriver(
     }
 
     override fun register(registry: VfsRegistry) {
+        val manager = sensorManager
         for (spec in specs) {
-            val rawList = sensorManager.getSensorList(spec.type)
+            val rawList = manager?.getSensorList(spec.type).orEmpty()
             if (rawList.isEmpty()) {
                 registry.registerDirectory(
                     "/sensors/${spec.dirName}/default",
@@ -59,7 +63,7 @@ class SensorDriver(
                 continue
             }
 
-            val defaultSensor = sensorManager.getDefaultSensor(spec.type)
+            val defaultSensor = manager?.getDefaultSensor(spec.type)
             val ordered = if (defaultSensor != null && rawList.contains(defaultSensor)) {
                 listOf(defaultSensor) + rawList.filter { it !== defaultSensor }
             } else {
@@ -122,6 +126,9 @@ class SensorDriver(
 
         override val capabilities: Set<VfsOperation> = setOf(VfsOperation.READ, VfsOperation.WATCH)
 
+        override fun requiredPermissions(op: VfsOperation): Set<VfsPermission> =
+            spec.requiredPermissions
+
         @Volatile
         private var lastKnown: FloatArray? = null
 
@@ -159,18 +166,19 @@ class SensorDriver(
                 override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
             }
 
-            sensorManager.registerListener(
+            sensorManager?.registerListener(
                 listener,
                 sensor,
                 SensorManager.SENSOR_DELAY_NORMAL,
                 sensorHandler
             )
             return {
-                sensorManager.unregisterListener(listener)
+                sensorManager?.unregisterListener(listener)
             }
         }
 
         private fun readSample(): FloatArray {
+            val manager = sensorManager ?: return lastKnown ?: FloatArray(spec.valueCount)
             val future = CompletableFuture<FloatArray>()
             val listener = object : SensorEventListener {
                 override fun onSensorChanged(event: SensorEvent?) {
@@ -183,19 +191,22 @@ class SensorDriver(
                 override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
             }
 
-            sensorManager.registerListener(
+            val registered = manager.registerListener(
                 listener,
                 sensor,
                 SensorManager.SENSOR_DELAY_GAME,
                 sensorHandler
             )
+            if (!registered) {
+                return lastKnown ?: FloatArray(spec.valueCount)
+            }
 
             return try {
                 future.get(READ_TIMEOUT_MS, TimeUnit.MILLISECONDS)
             } catch (_: TimeoutException) {
                 lastKnown ?: return FloatArray(spec.valueCount)
             } finally {
-                sensorManager.unregisterListener(listener)
+                manager.unregisterListener(listener)
             }
         }
     }
@@ -215,7 +226,13 @@ class SensorDriver(
             SensorSpec(Sensor.TYPE_PRESSURE, "pressure", "Ambient air pressure (hPa)", valueCount = 1),
             SensorSpec(Sensor.TYPE_AMBIENT_TEMPERATURE, "ambient_temperature", "Ambient air temperature (C)", valueCount = 1),
             SensorSpec(Sensor.TYPE_RELATIVE_HUMIDITY, "humidity", "Relative ambient humidity (%)", valueCount = 1),
-            SensorSpec(Sensor.TYPE_STEP_COUNTER, "step_counter", "Total steps since last reboot", valueCount = 1)
+            SensorSpec(
+                Sensor.TYPE_STEP_COUNTER,
+                "step_counter",
+                "Total steps since last reboot",
+                valueCount = 1,
+                requiredPermissions = setOf(VfsPermissions.ACTIVITY_RECOGNITION)
+            )
         )
     }
 }

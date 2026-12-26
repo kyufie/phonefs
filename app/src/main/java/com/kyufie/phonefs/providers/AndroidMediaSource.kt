@@ -72,7 +72,11 @@ class AndroidMediaSource(private val context: Context) : MediaSource {
             observe(controllers.orEmpty())
             onChanged()
         }
-        sessionManager.addOnActiveSessionsChangedListener(sessionsListener, listenerComponent, handler)
+        try {
+            sessionManager.addOnActiveSessionsChangedListener(sessionsListener, listenerComponent, handler)
+        } catch (_: SecurityException) {
+            return {}
+        }
         synchronized(lock) { observe(activeControllers()) }
 
         return {
@@ -85,7 +89,11 @@ class AndroidMediaSource(private val context: Context) : MediaSource {
     }
 
     private fun activeControllers(): List<MediaController> =
-        sessionManager.getActiveSessions(listenerComponent)
+        try {
+            sessionManager.getActiveSessions(listenerComponent)
+        } catch (_: SecurityException) {
+            emptyList()
+        }
 
     private fun selectedController(): MediaController? =
         selectMediaSession(activeControllers()) { it.playbackState.toMediaState() == MediaState.PLAYING }

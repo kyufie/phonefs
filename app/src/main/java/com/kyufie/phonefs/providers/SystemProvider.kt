@@ -52,8 +52,8 @@ interface SystemInfoSource {
 
 class AndroidSystemInfoSource(private val context: Context) : SystemInfoSource {
 
-    private val activityManager: ActivityManager by lazy {
-        context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+    private val activityManager: ActivityManager? by lazy {
+        context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
     }
 
     override fun buildInfo(): SystemBuildInfo = SystemBuildInfo(
@@ -68,8 +68,9 @@ class AndroidSystemInfoSource(private val context: Context) : SystemInfoSource {
     override fun uptimeSeconds(): Long = SystemClock.elapsedRealtime() / 1000L
 
     override fun memorySnapshot(): MemorySnapshot {
+        val manager = activityManager ?: return MemorySnapshot(totalBytes = 0L, availableBytes = 0L)
         val info = ActivityManager.MemoryInfo()
-        activityManager.getMemoryInfo(info)
+        manager.getMemoryInfo(info)
         return MemorySnapshot(
             totalBytes = info.totalMem,
             availableBytes = info.availMem

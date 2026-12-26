@@ -85,21 +85,30 @@ class AndroidBluetoothSource(private val context: Context) : BluetoothSource {
     override fun detailedSnapshot(): BluetoothSnapshot {
         val bt = adapter ?: return basicSnapshot()
         val connected = isAnyProfileConnected(bt)
-        val bonded = bt.bondedDevices
-            ?.map { device ->
-                BondedBluetoothDevice(
-                    address = device.address ?: "unknown",
-                    type = mapDeviceType(device.type),
-                    name = device.name?.takeIf { it.isNotBlank() } ?: "unknown"
-                )
-            }
-            ?.sortedBy { it.address }
-            ?: emptyList()
+        val bonded = try {
+            bt.bondedDevices
+                ?.map { device ->
+                    BondedBluetoothDevice(
+                        address = device.address ?: "unknown",
+                        type = mapDeviceType(device.type),
+                        name = device.name?.takeIf { it.isNotBlank() } ?: "unknown"
+                    )
+                }
+                ?.sortedBy { it.address }
+                ?: emptyList()
+        } catch (_: SecurityException) {
+            emptyList()
+        }
+        val localName = try {
+            bt.name?.takeIf { it.isNotBlank() }
+        } catch (_: SecurityException) {
+            null
+        }
 
         return BluetoothSnapshot(
             enabled = bt.isEnabled,
             state = mapAdapterState(bt.state),
-            name = bt.name?.takeIf { it.isNotBlank() },
+            name = localName,
             connected = connected,
             bondedDevices = bonded
         )
@@ -108,7 +117,12 @@ class AndroidBluetoothSource(private val context: Context) : BluetoothSource {
     @SuppressLint("MissingPermission")
     override fun scanMode(): String {
         val bt = adapter ?: return "none"
-        return when (bt.scanMode) {
+        val mode = try {
+            bt.scanMode
+        } catch (_: SecurityException) {
+            return "none"
+        }
+        return when (mode) {
             BluetoothAdapter.SCAN_MODE_CONNECTABLE -> "connectable"
             BluetoothAdapter.SCAN_MODE_CONNECTABLE_DISCOVERABLE -> "connectable_discoverable"
             else -> "none"
@@ -150,11 +164,15 @@ class AndroidBluetoothSource(private val context: Context) : BluetoothSource {
     @SuppressLint("MissingPermission")
     private fun isAnyProfileConnected(bt: BluetoothAdapter): Boolean {
         if (!bt.isEnabled) return false
-        val profileConnected = listOf(
-            BluetoothProfile.HEADSET,
-            BluetoothProfile.A2DP
-        ).any { profile ->
-            bt.getProfileConnectionState(profile) == BluetoothAdapter.STATE_CONNECTED
+        val profileConnected = try {
+            listOf(
+                BluetoothProfile.HEADSET,
+                BluetoothProfile.A2DP
+            ).any { profile ->
+                bt.getProfileConnectionState(profile) == BluetoothAdapter.STATE_CONNECTED
+            }
+        } catch (_: SecurityException) {
+            false
         }
         if (profileConnected) return true
         val gattConnected = try {

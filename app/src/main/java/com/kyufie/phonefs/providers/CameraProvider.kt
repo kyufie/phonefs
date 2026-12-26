@@ -12,6 +12,8 @@ import android.hardware.camera2.CameraManager
 import android.hardware.camera2.CaptureRequest
 import android.hardware.camera2.DngCreator
 import android.hardware.camera2.TotalCaptureResult
+import android.hardware.camera2.params.OutputConfiguration
+import android.hardware.camera2.params.SessionConfiguration
 import android.media.Image
 import android.media.ImageReader
 import android.os.Build
@@ -34,6 +36,7 @@ import java.io.ByteArrayOutputStream
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executor
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
 
@@ -170,7 +173,6 @@ class AndroidCameraSource(context: Context) : CameraSource {
     override fun flashSource(): FlashlightSource = torch
 
     @RequiresPermission(Manifest.permission.CAMERA)
-    @Suppress("DEPRECATION")
     override fun capture(
         id: String,
         format: CameraFormat,
@@ -215,7 +217,7 @@ class AndroidCameraSource(context: Context) : CameraSource {
             val openedCamera = checkNotNull(device)
             val sessionReady = CountDownLatch(1)
             val sessionError = AtomicReference<Throwable?>()
-            openedCamera.createCaptureSession(listOf(reader.surface), object : CameraCaptureSession.StateCallback() {
+            val sessionCallback = object : CameraCaptureSession.StateCallback() {
                 override fun onConfigured(value: CameraCaptureSession) {
                     session = value
                     sessionReady.countDown()
@@ -225,7 +227,19 @@ class AndroidCameraSource(context: Context) : CameraSource {
                     sessionError.set(IllegalStateException("Could not configure capture"))
                     sessionReady.countDown()
                 }
-            }, handler)
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                val config = SessionConfiguration(
+                    SessionConfiguration.SESSION_REGULAR,
+                    listOf(OutputConfiguration(reader.surface)),
+                    Executor { handler.post(it) },
+                    sessionCallback
+                )
+                openedCamera.createCaptureSession(config)
+            } else {
+                @Suppress("DEPRECATION")
+                openedCamera.createCaptureSession(listOf(reader.surface), sessionCallback, handler)
+            }
             check(sessionReady.await(10, TimeUnit.SECONDS)) { "Timed out configuring camera" }
             sessionError.get()?.let { throw it }
             val imageLatch = CountDownLatch(1)
@@ -531,6 +545,7 @@ class CameraProvider(private val source: CameraSource) : VfsDriver {
             override val doc = "Whether the torch is turned on (true/false)"
             override val capabilities = setOf(VfsOperation.READ, VfsOperation.WRITE, VfsOperation.WATCH)
             override fun isSupported() = unit != null
+            override fun requiredPermissions(op: VfsOperation) = permission
             override fun read() = "${torch!!.getState(unit.id).enabled}\n"
             override fun validateInput(content: String) = ValueParsers.boolean("enabled")(content)
             override fun writeValue(value: Boolean) = torch!!.setEnabled(unit.id, value)

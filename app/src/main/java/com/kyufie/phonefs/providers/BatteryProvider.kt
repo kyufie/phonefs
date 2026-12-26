@@ -23,8 +23,8 @@ internal interface BatterySource {
 
 private class AndroidBatterySource(private val context: Context) : BatterySource {
 
-    private val batteryManager: BatteryManager by lazy {
-        context.getSystemService(Context.BATTERY_SERVICE) as BatteryManager
+    private val batteryManager: BatteryManager? by lazy {
+        context.getSystemService(Context.BATTERY_SERVICE) as? BatteryManager
     }
 
     override fun stickyBatteryIntent(): Intent? {
@@ -52,7 +52,7 @@ private class AndroidBatterySource(private val context: Context) : BatterySource
     }
 
     override fun getIntProperty(property: Int): Int {
-        return batteryManager.getIntProperty(property)
+        return batteryManager?.getIntProperty(property) ?: Int.MIN_VALUE
     }
 
     override fun schedulePolling(intervalMillis: Long, task: () -> Unit): () -> Unit {

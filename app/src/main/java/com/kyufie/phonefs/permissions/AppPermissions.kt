@@ -227,6 +227,14 @@ object AppPermissionRegistry {
         requestCode = 105
     )
 
+    @SuppressLint("InlinedApi")
+    val ACTIVITY_RECOGNITION: AppPermission = RuntimePermission(
+        permission = VfsPermissions.ACTIVITY_RECOGNITION,
+        manifestPermission = Manifest.permission.ACTIVITY_RECOGNITION,
+        requestCode = 108,
+        minSdk = Build.VERSION_CODES.Q
+    )
+
     val all: List<AppPermission> = listOf(
         WRITE_SETTINGS,
         IGNORE_BATTERY_OPTIMIZATIONS,
@@ -238,7 +246,8 @@ object AppPermissionRegistry {
         BLUETOOTH_CONNECT,
         BLUETOOTH_SCAN,
         READ_PHONE_STATE,
-        CAMERA
+        CAMERA,
+        ACTIVITY_RECOGNITION
     )
 
     private val byId: Map<String, AppPermission> = all.associateBy { it.permission.id }
