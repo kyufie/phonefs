@@ -65,7 +65,7 @@ class RestrictedShellFactory(
             val supportsColor = env.supportsColor()
 
             val out = if (hasPty) CrlfOutputStream(rawOut) else rawOut
-            val err = if (hasPty) CrlfOutputStream(rawErr) else rawErr
+            val err = if (hasPty) out else rawErr
 
             val stdout = PrintWriter(OutputStreamWriter(out, Charsets.UTF_8), true)
             val stderr = PrintWriter(OutputStreamWriter(err, Charsets.UTF_8), true)

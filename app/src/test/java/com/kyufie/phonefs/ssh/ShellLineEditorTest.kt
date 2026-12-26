@@ -214,4 +214,67 @@ class ShellLineEditorTest {
             exec.shutdownNow()
         }
     }
+
+    @Test
+    fun `pty shell prints error message before next prompt`() {
+        val vfs = VirtualFileSystem(
+            listOf(
+                object : VfsDriver {
+                    override fun register(registry: VfsRegistry) {
+                        registry.registerFile("/events", object : FileNode {
+                            override val doc = "Watch-only events"
+                            override val capabilities = setOf(VfsOperation.WATCH)
+                            override fun read(): String = ""
+                        })
+                    }
+                }
+            )
+        )
+
+        val exec = Executors.newCachedThreadPool()
+        val factory = RestrictedShellFactory(CommandRunner(vfs), exec)
+        val cmd = factory.createShell(null)
+
+        val clientOut = PipedOutputStream()
+        val serverIn = PipedInputStream(clientOut)
+        val serverOut = ByteArrayOutputStream()
+        val serverErr = ByteArrayOutputStream()
+        val exited = CountDownLatch(1)
+        val exitCode = AtomicInteger(-1)
+
+        cmd.setInputStream(serverIn)
+        cmd.setOutputStream(serverOut)
+        cmd.setErrorStream(serverErr)
+        cmd.setExitCallback(ExitCallback { code, _, _ ->
+            exitCode.set(code)
+            exited.countDown()
+        })
+
+        val env = object : Environment {
+            override fun getEnv(): Map<String, String> = mapOf(Environment.ENV_TERM to "xterm-256color")
+            override fun getPtyModes() = emptyMap<org.apache.sshd.common.channel.PtyMode, Int>()
+            override fun addSignalListener(listener: SignalListener?, vararg signal: Signal?) {}
+            override fun addSignalListener(listener: SignalListener?, signals: MutableCollection<Signal>?) {}
+            override fun removeSignalListener(listener: SignalListener?) {}
+        }
+
+        try {
+            cmd.start(null, env)
+
+            clientOut.write("cat /events\rexit\r".toByteArray())
+            clientOut.flush()
+            assertTrue("shell should exit cleanly", exited.await(3, TimeUnit.SECONDS))
+            assertEquals(0, exitCode.get())
+
+            val output = serverOut.toString(Charsets.UTF_8.name())
+            assertTrue(
+                "Expected error before next prompt in stdout, got: $output",
+                output.contains("/events: Node does not support read\r\nphonefs:/$ ")
+            )
+            assertEquals("", serverErr.toString(Charsets.UTF_8.name()))
+        } finally {
+            cmd.destroy(null)
+            exec.shutdownNow()
+        }
+    }
 }
