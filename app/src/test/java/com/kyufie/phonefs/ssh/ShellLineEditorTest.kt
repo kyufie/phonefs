@@ -109,6 +109,20 @@ class ShellLineEditorTest {
     }
 
     @Test
+    fun `tab completion does not append trailing space after equals sign`() {
+        val completer: (String) -> CompletionResult = { before ->
+            when (before) {
+                "action /cam res" -> CompletionResult(12, listOf("resolution="))
+                "action /cam resolution=" -> CompletionResult(23, listOf("1080p"))
+                else -> CompletionResult(0, emptyList())
+            }
+        }
+
+        val (editor, _, _) = editorFor("action /cam res\t\t\r".toByteArray())
+        assertEquals("action /cam resolution=1080p ", editor.readLine("$ ", completer = completer))
+    }
+
+    @Test
     fun `ctrl-d on empty line returns null`() {
         val (editor, _, _) = editorFor(byteArrayOf(4))
         assertNull(editor.readLine("$ "))

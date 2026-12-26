@@ -108,7 +108,7 @@ internal class ShellLineEditor(
 
             if (candidates.size == 1) {
                 val match = candidates[0]
-                val appendSpace = !match.endsWith("/") &&
+                val appendSpace = !match.endsWith("/") && !match.endsWith("=") &&
                     (cursor == buffer.length || !buffer[cursor].isWhitespace())
                 val replacement = if (appendSpace) "$match " else match
                 buffer.replace(prefixStart, cursor, replacement)
