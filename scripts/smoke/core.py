@@ -487,6 +487,14 @@ class SmokeContext:
             f"cat {path} expected unsupported read error, got {out.stderr.strip()!r}",
         )
 
+    def assert_node_unsupported(self, path: str) -> None:
+        out = self.exec(f"cat {quote_vfs_arg(path)}")
+        self.assert_eq(out.exit_code, 1, f"cat {path} exit code")
+        self.assert_true(
+            "Node is not supported by this device" in out.stderr,
+            f"cat {path} expected unsupported node error, got {out.stderr.strip()!r}",
+        )
+
     def assert_write_unsupported(self, path: str, value: str = "50") -> None:
         out = self.exec(f"write {quote_vfs_arg(path)} {quote_vfs_arg(value)}")
         self.assert_eq(out.exit_code, 1, f"write {path} exit code")

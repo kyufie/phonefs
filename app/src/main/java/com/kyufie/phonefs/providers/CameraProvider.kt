@@ -2,6 +2,7 @@ package com.kyufie.phonefs.providers
 
 import android.Manifest
 import android.content.Context
+import android.graphics.Bitmap
 import android.graphics.ImageFormat
 import android.hardware.camera2.CameraAccessException
 import android.hardware.camera2.CameraCaptureSession
@@ -9,6 +10,9 @@ import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraDevice
 import android.hardware.camera2.CameraManager
 import android.hardware.camera2.CaptureRequest
+import android.hardware.camera2.DngCreator
+import android.hardware.camera2.TotalCaptureResult
+import android.media.Image
 import android.media.ImageReader
 import android.os.Build
 import android.os.Handler
@@ -20,24 +24,37 @@ import com.kyufie.phonefs.vfs.ActionArgs
 import com.kyufie.phonefs.vfs.ActionOutput
 import com.kyufie.phonefs.vfs.ArgType
 import com.kyufie.phonefs.vfs.FileNode
-import com.kyufie.phonefs.vfs.StaticFileNode
 import com.kyufie.phonefs.vfs.VfsDriver
 import com.kyufie.phonefs.vfs.VfsOperation
 import com.kyufie.phonefs.vfs.VfsPermissions
 import com.kyufie.phonefs.vfs.VfsRegistry
 import com.kyufie.phonefs.vfs.WritableFileNode
 import com.kyufie.phonefs.vfs.ValueParsers
+import java.io.ByteArrayOutputStream
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
 
+enum class CameraFormat(
+    val id: String,
+    val label: String,
+    val supportsQuality: Boolean
+) {
+    JPEG("jpeg", "JPEG", true),
+    PNG("png", "PNG", false),
+    HEIC("heic", "HEIC", true),
+    JPEG_R("jpeg_r", "JPEG_R", true),
+    HEIC_ULTRAHDR("heic_ultrahdr", "HEIC Ultra HDR", true),
+    DNG("dng", "DNG", false),
+}
+
 data class CameraInfo(
     val id: String,
     val facing: String,
     val available: Boolean,
-    val resolutions: List<String>,
+    val resolutionsByFormat: Map<CameraFormat, List<String>>,
     val flash: Boolean,
     val maxStrength: Int
 )
@@ -46,7 +63,7 @@ interface CameraSource {
     fun cameras(): List<CameraInfo>
     fun isAvailable(id: String): Boolean = cameras().firstOrNull { it.id == id }?.available ?: false
     fun watchAvailability(id: String, emit: () -> Unit): () -> Unit = {}
-    fun capture(id: String, resolution: String, flash: String, quality: Int): ByteArray
+    fun capture(id: String, format: CameraFormat, resolution: String, flash: String, quality: Int?): ByteArray
     fun flashSource(): FlashlightSource
 }
 
@@ -60,6 +77,24 @@ class AndroidCameraSource(context: Context) : CameraSource {
     @Volatile
     private var callbackRegistered = false
 
+    private fun imageFormatFor(format: CameraFormat, characteristics: CameraCharacteristics): Int? {
+        return when (format) {
+            CameraFormat.JPEG -> ImageFormat.JPEG
+            CameraFormat.PNG -> ImageFormat.YUV_420_888
+            CameraFormat.HEIC -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) ImageFormat.HEIC else null
+            CameraFormat.JPEG_R -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) ImageFormat.JPEG_R else null
+            CameraFormat.HEIC_ULTRAHDR -> if (Build.VERSION.SDK_INT >= 36) ImageFormat.HEIC_ULTRAHDR else null
+            CameraFormat.DNG -> {
+                val caps = characteristics.get(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES)
+                if (caps?.contains(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_RAW) == true) {
+                    ImageFormat.RAW_SENSOR
+                } else {
+                    null
+                }
+            }
+        }
+    }
+
     override fun cameras(): List<CameraInfo> {
         return try {
             val found = manager.cameraIdList.mapNotNull { id ->
@@ -69,18 +104,24 @@ class AndroidCameraSource(context: Context) : CameraSource {
                     CameraCharacteristics.LENS_FACING_EXTERNAL -> "external"
                     else -> "back"
                 }
-                val sizes = characteristics
-                    .get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)
-                    ?.getOutputSizes(ImageFormat.JPEG)
-                    .orEmpty()
-                    .map { "${it.width}x${it.height}" }
-                    .distinct()
+                val map = characteristics.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)
+                val resolutionsByFormat = CameraFormat.entries.associateWith { format ->
+                    val androidFormat = imageFormatFor(format, characteristics)
+                    if (androidFormat == null) {
+                        emptyList()
+                    } else {
+                        map?.getOutputSizes(androidFormat)
+                            .orEmpty()
+                            .map { "${it.width}x${it.height}" }
+                            .distinct()
+                    }
+                }
 
                 CameraInfo(
                     id = id,
                     facing = facing,
                     available = availability[id] ?: true,
-                    resolutions = sizes,
+                    resolutionsByFormat = resolutionsByFormat,
                     flash = characteristics.get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true,
                     maxStrength = if (Build.VERSION.SDK_INT >= 33) {
                         characteristics.get(CameraCharacteristics.FLASH_INFO_STRENGTH_MAXIMUM_LEVEL) ?: 1
@@ -130,14 +171,24 @@ class AndroidCameraSource(context: Context) : CameraSource {
 
     @RequiresPermission(Manifest.permission.CAMERA)
     @Suppress("DEPRECATION")
-    override fun capture(id: String, resolution: String, flash: String, quality: Int): ByteArray {
+    override fun capture(
+        id: String,
+        format: CameraFormat,
+        resolution: String,
+        flash: String,
+        quality: Int?
+    ): ByteArray {
         val parts = resolution.split('x')
         val size = Size(parts[0].toInt(), parts[1].toInt())
         val thread = HandlerThread("phonefs-camera-capture").apply { start() }
         val handler = Handler(thread.looper)
         var device: CameraDevice? = null
         var session: CameraCaptureSession? = null
-        val reader = ImageReader.newInstance(size.width, size.height, ImageFormat.JPEG, 1)
+        val characteristics = manager.getCameraCharacteristics(id)
+        val androidFormat = imageFormatFor(format, characteristics)
+            ?: throw IllegalStateException("${format.label} is not supported on camera '$id'")
+        val reader = ImageReader.newInstance(size.width, size.height, androidFormat, 1)
+        val capturedImage = AtomicReference<Image?>()
         try {
             val opened = CountDownLatch(1)
             val openError = AtomicReference<Throwable?>()
@@ -178,17 +229,17 @@ class AndroidCameraSource(context: Context) : CameraSource {
             check(sessionReady.await(10, TimeUnit.SECONDS)) { "Timed out configuring camera" }
             sessionError.get()?.let { throw it }
             val imageLatch = CountDownLatch(1)
-            val jpeg = AtomicReference<ByteArray?>()
+            val resultLatch = CountDownLatch(1)
+            val captureResult = AtomicReference<TotalCaptureResult?>()
             reader.setOnImageAvailableListener({ source ->
-                source.acquireNextImage()?.use { image ->
-                    val buffer = image.planes[0].buffer
-                    jpeg.set(ByteArray(buffer.remaining()).also(buffer::get))
-                    imageLatch.countDown()
-                }
+                capturedImage.set(source.acquireNextImage())
+                imageLatch.countDown()
             }, handler)
             val request = openedCamera.createCaptureRequest(CameraDevice.TEMPLATE_STILL_CAPTURE).apply {
                 addTarget(reader.surface)
-                set(CaptureRequest.JPEG_QUALITY, quality.toByte())
+                if (format.supportsQuality && quality != null) {
+                    set(CaptureRequest.JPEG_QUALITY, quality.toByte())
+                }
                 if (flash == "torch") {
                     set(CaptureRequest.FLASH_MODE, CaptureRequest.FLASH_MODE_TORCH)
                 } else {
@@ -199,10 +250,23 @@ class AndroidCameraSource(context: Context) : CameraSource {
                     })
                 }
             }.build()
-            session!!.capture(request, object : CameraCaptureSession.CaptureCallback() {}, handler)
-            check(imageLatch.await(15, TimeUnit.SECONDS)) { "Timed out capturing JPEG" }
+            session!!.capture(request, object : CameraCaptureSession.CaptureCallback() {
+                override fun onCaptureCompleted(
+                    session: CameraCaptureSession,
+                    request: CaptureRequest,
+                    result: TotalCaptureResult
+                ) {
+                    captureResult.set(result)
+                    resultLatch.countDown()
+                }
+            }, handler)
+            check(imageLatch.await(15, TimeUnit.SECONDS)) { "Timed out capturing ${format.label}" }
+            if (format == CameraFormat.DNG) {
+                check(resultLatch.await(15, TimeUnit.SECONDS)) { "Timed out waiting for DNG capture metadata" }
+            }
             sessionError.get()?.let { throw it }
-            return checkNotNull(jpeg.get()) { "Camera returned no JPEG image" }
+            val image = checkNotNull(capturedImage.getAndSet(null)) { "Camera returned no ${format.label} image" }
+            return image.use { encodeImage(format, it, characteristics, captureResult.get()) }
         } catch (e: CameraAccessException) {
             val detail = if (e.reason == CameraAccessException.CAMERA_DISABLED) {
                 "Camera '$id' is disabled by Android policy. Wake and unlock the phone, then retry. ${e.message}"
@@ -211,6 +275,10 @@ class AndroidCameraSource(context: Context) : CameraSource {
             }
             throw IllegalStateException(detail, e)
         } finally {
+            try {
+                capturedImage.getAndSet(null)?.close()
+            } catch (_: Exception) {
+            }
             try {
                 session?.close()
             } catch (_: Exception) {
@@ -222,6 +290,77 @@ class AndroidCameraSource(context: Context) : CameraSource {
             reader.close()
             thread.quitSafely()
             thread.join(1000)
+        }
+    }
+
+    private fun encodeImage(
+        format: CameraFormat,
+        image: Image,
+        characteristics: CameraCharacteristics,
+        captureResult: TotalCaptureResult?
+    ): ByteArray {
+        return when (format) {
+            CameraFormat.JPEG,
+            CameraFormat.HEIC,
+            CameraFormat.JPEG_R,
+            CameraFormat.HEIC_ULTRAHDR -> {
+                val buffer = image.planes[0].buffer
+                ByteArray(buffer.remaining()).also(buffer::get)
+            }
+            CameraFormat.PNG -> encodeYuvToPng(image)
+            CameraFormat.DNG -> {
+                val result = checkNotNull(captureResult) { "Missing capture result for DNG encoding" }
+                ByteArrayOutputStream().use { out ->
+                    DngCreator(characteristics, result).use { creator ->
+                        creator.writeImage(out, image)
+                    }
+                    out.toByteArray()
+                }
+            }
+        }
+    }
+
+    private fun encodeYuvToPng(image: Image): ByteArray {
+        val width = image.width
+        val height = image.height
+        val yPlane = image.planes[0]
+        val uPlane = image.planes[1]
+        val vPlane = image.planes[2]
+        val yBuffer = yPlane.buffer
+        val uBuffer = uPlane.buffer
+        val vBuffer = vPlane.buffer
+        val yRowStride = yPlane.rowStride
+        val yPixelStride = yPlane.pixelStride
+        val uRowStride = uPlane.rowStride
+        val uPixelStride = uPlane.pixelStride
+        val vRowStride = vPlane.rowStride
+        val vPixelStride = vPlane.pixelStride
+        val pixels = IntArray(width * height)
+        for (y in 0 until height) {
+            val yRowOffset = y * yRowStride
+            val uvRow = y / 2
+            val uRowOffset = uvRow * uRowStride
+            val vRowOffset = uvRow * vRowStride
+            val pixelRowOffset = y * width
+            for (x in 0 until width) {
+                val yVal = yBuffer.get(yRowOffset + x * yPixelStride).toInt() and 0xFF
+                val uvCol = x / 2
+                val uVal = (uBuffer.get(uRowOffset + uvCol * uPixelStride).toInt() and 0xFF) - 128
+                val vVal = (vBuffer.get(vRowOffset + uvCol * vPixelStride).toInt() and 0xFF) - 128
+                val r = (yVal + ((1436 * vVal) shr 10)).coerceIn(0, 255)
+                val g = (yVal - ((352 * uVal + 731 * vVal) shr 10)).coerceIn(0, 255)
+                val b = (yVal + ((1815 * uVal) shr 10)).coerceIn(0, 255)
+                pixels[pixelRowOffset + x] = (0xFF shl 24) or (r shl 16) or (g shl 8) or b
+            }
+        }
+        val bitmap = Bitmap.createBitmap(pixels, width, height, Bitmap.Config.ARGB_8888)
+        return try {
+            ByteArrayOutputStream().use { out ->
+                check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)) { "Failed to compress PNG" }
+                out.toByteArray()
+            }
+        } finally {
+            bitmap.recycle()
         }
     }
 }
@@ -290,59 +429,90 @@ class CameraProvider(private val source: CameraSource) : VfsDriver {
                 return source.watchAvailability(camera.id) { emit(read()) }
             }
         })
-        val sizes = info?.resolutions.orEmpty()
-        val resolutionContent = sizes.joinToString(
+        val supportedFormats = CameraFormat.entries.filter {
+            info?.resolutionsByFormat?.get(it).orEmpty().isNotEmpty()
+        }
+        val formatsContent = supportedFormats.joinToString(
             separator = "\n",
-            postfix = if (sizes.isEmpty()) "" else "\n"
-        )
+            postfix = if (supportedFormats.isEmpty()) "" else "\n"
+        ) { it.id }
+        val formatsDoc = "Supported capture formats (${CameraFormat.entries.joinToString(", ") { it.id }})"
         registry.registerFile(
-            "$base/resolutions",
-            info?.let {
-                protectedStatic(resolutionContent, "Supported JPEG sizes (<width>x<height>)")
-            } ?: protectedStatic("", "Supported JPEG sizes (<width>x<height>)", false)
+            "$base/formats",
+            if (info != null && supportedFormats.isNotEmpty()) {
+                protectedStatic(formatsContent, formatsDoc)
+            } else {
+                protectedStatic("", formatsDoc, false)
+            }
         )
-        registry.registerFile("$base/capture", object : FileNode {
-            override val doc = "Capture a still JPEG photo"
-            override val capabilities = setOf(VfsOperation.ACTION)
-            override val isBinary = true
-            override val actionArgs = listOf(
-                ActionArg(
-                    name = "resolution",
-                    type = ArgType.Choice(sizes.ifEmpty { listOf("unsupported") }),
-                    default = sizes.maxByOrNull { size ->
-                        val width = size.substringBefore('x').toLongOrNull() ?: 0
-                        val height = size.substringAfter('x').toLongOrNull() ?: 0
-                        width * height
-                    } ?: "unsupported",
-                    doc = "JPEG output size"
-                ),
-                ActionArg(
-                    name = "flash",
-                    type = ArgType.Choice(
-                        if (info?.flash == true) listOf("off", "auto", "on", "torch") else listOf("off")
-                    ),
-                    default = "off",
-                    doc = "Capture flash mode (off, auto, on, torch)"
-                ),
-                ActionArg(
-                    name = "quality",
-                    type = ArgType.Integer(1, 100),
-                    default = "90",
-                    doc = "JPEG quality (1-100)"
-                )
+        for (format in CameraFormat.entries) {
+            val sizes = info?.resolutionsByFormat?.get(format).orEmpty()
+            val resolutionContent = sizes.joinToString(
+                separator = "\n",
+                postfix = if (sizes.isEmpty()) "" else "\n"
             )
-            override fun isSupported() = info != null && sizes.isNotEmpty()
-            override fun requiredPermissions(op: VfsOperation) = permission
-            override fun read() = throw UnsupportedOperationException()
-            override fun action(args: ActionArgs): ActionOutput = ActionOutput.Binary(
-                source.capture(
-                    info!!.id,
-                    args.string("resolution"),
-                    args.string("flash"),
-                    args.int("quality")
-                )
+            val resolutionDoc = "Supported ${format.label} sizes (<width>x<height>)"
+            registry.registerFile(
+                "$base/resolutions_${format.id}",
+                if (info != null && sizes.isNotEmpty()) {
+                    protectedStatic(resolutionContent, resolutionDoc)
+                } else {
+                    protectedStatic("", resolutionDoc, false)
+                }
             )
-        })
+            val args = buildList {
+                add(
+                    ActionArg(
+                        name = "resolution",
+                        type = ArgType.Choice(sizes.ifEmpty { listOf("unsupported") }),
+                        default = sizes.maxByOrNull { size ->
+                            val width = size.substringBefore('x').toLongOrNull() ?: 0
+                            val height = size.substringAfter('x').toLongOrNull() ?: 0
+                            width * height
+                        } ?: "unsupported",
+                        doc = "${format.label} output size"
+                    )
+                )
+                add(
+                    ActionArg(
+                        name = "flash",
+                        type = ArgType.Choice(
+                            if (info?.flash == true) listOf("off", "auto", "on", "torch") else listOf("off")
+                        ),
+                        default = "off",
+                        doc = "Capture flash mode (off, auto, on, torch)"
+                    )
+                )
+                if (format.supportsQuality) {
+                    add(
+                        ActionArg(
+                            name = "quality",
+                            type = ArgType.Integer(1, 100),
+                            default = "90",
+                            doc = "${format.label} quality (1-100)"
+                        )
+                    )
+                }
+            }
+            registry.registerFile("$base/capture_${format.id}", object : FileNode {
+                override val doc = "Capture a still ${format.label} photo"
+                override val capabilities = setOf(VfsOperation.ACTION)
+                override val isBinary = true
+                override val actionArgs = args
+                override fun isSupported() = info != null && sizes.isNotEmpty()
+                override fun requiredPermissions(op: VfsOperation) = permission
+                override fun read() = throw UnsupportedOperationException()
+                override fun action(args: ActionArgs): ActionOutput = ActionOutput.Binary(
+                    source.capture(
+                        info!!.id,
+                        format,
+                        args.string("resolution"),
+                        args.string("flash"),
+                        if (format.supportsQuality) args.int("quality") else null
+                    )
+                )
+            })
+        }
         registry.registerDirectory("$base/flash")
         val flashUnit = info?.takeIf { it.flash }?.let { camera ->
             val facing = when (camera.facing) {

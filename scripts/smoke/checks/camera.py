@@ -24,16 +24,26 @@ def run(ctx: SmokeContext) -> None:
                 facing = ctx.read_node(f"{camera_base}/facing")
             except Exception as exc:
                 if "Node is not supported" in str(exc):
-                    ctx.assert_read_unsupported(f"{camera_base}/id")
+                    ctx.assert_node_unsupported(f"{camera_base}/id")
                     return
                 raise
             ctx.assert_enum(facing, ("back", "front", "external"), f"{camera_base}/facing")
             ctx.assert_eq(ctx.read_node(f"{camera_base}/available"), "true", f"{camera_base}/available")
-            resolutions = ctx.read_node(f"{camera_base}/resolutions").splitlines()
-            ctx.assert_true(bool(resolutions), f"{camera_base}/resolutions is non-empty")
-            for size in resolutions:
-                ctx.assert_regex(size, r"^\d+x\d+$", f"{camera_base}/resolutions")
-            ctx.assert_true("capture" in ctx.ls(camera_base), f"{camera_base}/capture is listed")
+            entries = ctx.ls(camera_base)
+            known_formats = ("jpeg", "png", "heic", "jpeg_r", "heic_ultrahdr", "dng")
+            formats = ctx.read_node(f"{camera_base}/formats").splitlines()
+            ctx.assert_true(bool(formats), f"{camera_base}/formats is non-empty")
+            for fmt in formats:
+                ctx.assert_enum(fmt, known_formats, f"{camera_base}/formats")
+                resolutions = ctx.read_node(f"{camera_base}/resolutions_{fmt}").splitlines()
+                ctx.assert_true(bool(resolutions), f"{camera_base}/resolutions_{fmt} is non-empty")
+                for size in resolutions:
+                    ctx.assert_regex(size, r"^\d+x\d+$", f"{camera_base}/resolutions_{fmt}")
+            for fmt in known_formats:
+                ctx.assert_true(f"resolutions_{fmt}" in entries, f"{camera_base}/resolutions_{fmt} is listed")
+                ctx.assert_true(f"capture_{fmt}" in entries, f"{camera_base}/capture_{fmt} is listed")
+                if fmt not in formats:
+                    ctx.assert_node_unsupported(f"{camera_base}/resolutions_{fmt}")
             try:
                 torch_available = ctx.read_node(f"{camera_base}/flash/available")
             except Exception as exc:
