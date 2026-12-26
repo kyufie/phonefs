@@ -25,18 +25,7 @@
     <string name="action_confirm_public_listen">Listen publicly</string>
 
     <string name="section_permissions">Permissions</string>
-    <string name="permission_write_settings">Allow changing system settings</string>
-    <string name="permission_ignore_battery_optimizations">Allow the SSH server to keep running in the background</string>
-    <string name="permission_post_notifications">Allow showing notifications</string>
-    <string name="permission_notification_listener">Allow reading and dismissing notifications, and controlling media playback</string>
-    <string name="permission_accessibility">Allow detecting and intercepting hardware buttons</string>
     <string name="button_service_description">Capture hardware button presses (e.g. volume)</string>
-    <string name="permission_location">Allow reading the name and address of the connected Wi-Fi network</string>
-    <string name="permission_background_location">Allow location all the time, so it works after starting at boot</string>
-    <string name="permission_bluetooth_connect">Allow viewing and controlling connected Bluetooth devices</string>
-    <string name="permission_bluetooth_scan">Allow discovering nearby Bluetooth devices</string>
-    <string name="permission_read_phone_state">Allow reading cellular network and phone status</string>
-    <string name="permission_camera">Allow reading camera details, controlling the flash, and capturing photos</string>
     <string name="permission_grant">Grant</string>
     <string name="section_authorized_keys">Authorized Keys</string>
     <string name="dialog_add_key_title">Add Authorized Key</string>
@@ -89,7 +78,6 @@
     <string name="error_key_not_found">Key no longer exists</string>
     <string name="error_ambiguous_option">An option value can’t be read unambiguously. Check its quotes.</string>
     <string name="action_more_options">More options</string>
-    <string name="permission_draw_overlays">Appear on top, to restore access to certain features after starting at boot</string>
     <string name="permission_granted">Granted</string>
     <string name="label_start_at_boot">Start at boot</string>
     <string name="action_start_at_boot_info">About starting at boot</string>

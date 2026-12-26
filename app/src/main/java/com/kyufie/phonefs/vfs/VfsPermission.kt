@@ -17,7 +17,10 @@ fun interface PermissionChecker {
 }
 
 object VfsPermissions {
-    val CAMERA = VfsPermission("camera", "Access cameras, capture photos, and control camera flash")
+    val CAMERA = VfsPermission(
+        id = "camera",
+        description = "Access cameras, capture photos, and control camera flash"
+    )
     val WRITE_SETTINGS = VfsPermission(
         id = "write_settings",
         description = "Modify system settings"
@@ -40,7 +43,7 @@ object VfsPermissions {
     )
     val NOTIFICATION_LISTENER = VfsPermission(
         id = "notification_listener",
-        description = "Read and dismiss device notifications, and control media playback"
+        description = "Read and dismiss device notifications"
     )
     val ACCESSIBILITY = VfsPermission(
         id = "accessibility",

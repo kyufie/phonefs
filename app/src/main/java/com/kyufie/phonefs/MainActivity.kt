@@ -401,7 +401,7 @@ class MainActivity : ComponentActivity() {
         return AppPermissionRegistry.all.map { entry ->
             PermissionItemUi(
                 id = entry.permission.id,
-                description = getString(entry.descriptionRes),
+                description = entry.permission.description,
                 isGranted = entry.isGranted(this)
             )
         }

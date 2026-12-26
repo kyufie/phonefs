@@ -10,12 +10,10 @@ import android.os.Build
 import android.os.PowerManager
 import android.provider.Settings
 import androidx.activity.ComponentActivity
-import androidx.annotation.StringRes
 import androidx.core.app.ActivityCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import androidx.core.net.toUri
-import com.kyufie.phonefs.R
 import com.kyufie.phonefs.providers.PhoneFsButtonService
 import com.kyufie.phonefs.vfs.PermissionChecker
 import com.kyufie.phonefs.vfs.VfsPermission
@@ -27,8 +25,6 @@ import com.kyufie.phonefs.vfs.VfsPermissions
  */
 interface AppPermission {
     val permission: VfsPermission
-    @get:StringRes
-    val descriptionRes: Int
     fun isGranted(context: Context): Boolean
     fun request(activity: ComponentActivity)
 }
@@ -38,7 +34,6 @@ interface AppPermission {
  */
 class SettingsIntentPermission(
     override val permission: VfsPermission,
-    @param:StringRes override val descriptionRes: Int,
     private val checker: (Context) -> Boolean,
     private val intentFactory: (Context) -> Intent
 ) : AppPermission {
@@ -54,7 +49,6 @@ class SettingsIntentPermission(
  */
 class RuntimePermission(
     override val permission: VfsPermission,
-    @param:StringRes override val descriptionRes: Int,
     private val manifestPermission: String,
     private val requestCode: Int,
     private val minSdk: Int? = null,
@@ -84,7 +78,6 @@ object AppPermissionRegistry {
 
     val WRITE_SETTINGS: AppPermission = SettingsIntentPermission(
         permission = VfsPermissions.WRITE_SETTINGS,
-        descriptionRes = R.string.permission_write_settings,
         checker = { context -> Settings.System.canWrite(context) },
         intentFactory = { context ->
             Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS).apply {
@@ -97,9 +90,8 @@ object AppPermissionRegistry {
     val IGNORE_BATTERY_OPTIMIZATIONS: AppPermission = SettingsIntentPermission(
         permission = VfsPermission(
             id = "ignore_battery_optimizations",
-            description = "Allow the SSH server to keep running in the background."
+            description = "Disable battery optimizations"
         ),
-        descriptionRes = R.string.permission_ignore_battery_optimizations,
         checker = { context ->
             val pm = context.getSystemService(PowerManager::class.java)
             pm?.isIgnoringBatteryOptimizations(context.packageName) == true
@@ -114,9 +106,8 @@ object AppPermissionRegistry {
     val DRAW_OVERLAYS: AppPermission = SettingsIntentPermission(
         permission = VfsPermission(
             id = "system_alert_window",
-            description = "Appear on top, to restore certain features after a boot start."
+            description = "Appear on top, to restore certain features after a boot start"
         ),
-        descriptionRes = R.string.permission_draw_overlays,
         checker = { context -> Settings.canDrawOverlays(context) },
         intentFactory = { context ->
             Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION).apply {
@@ -128,7 +119,6 @@ object AppPermissionRegistry {
     @SuppressLint("InlinedApi")
     val POST_NOTIFICATIONS: AppPermission = RuntimePermission(
         permission = VfsPermissions.POST_NOTIFICATIONS,
-        descriptionRes = R.string.permission_post_notifications,
         manifestPermission = Manifest.permission.POST_NOTIFICATIONS,
         requestCode = 100,
         minSdk = Build.VERSION_CODES.TIRAMISU
@@ -136,7 +126,6 @@ object AppPermissionRegistry {
 
     val NOTIFICATION_LISTENER: AppPermission = SettingsIntentPermission(
         permission = VfsPermissions.NOTIFICATION_LISTENER,
-        descriptionRes = R.string.permission_notification_listener,
         checker = { context ->
             NotificationManagerCompat.getEnabledListenerPackages(context)
                 .contains(context.packageName)
@@ -148,7 +137,6 @@ object AppPermissionRegistry {
 
     val ACCESSIBILITY: AppPermission = SettingsIntentPermission(
         permission = VfsPermissions.ACCESSIBILITY,
-        descriptionRes = R.string.permission_accessibility,
         checker = { context ->
             val service = ComponentName(context, PhoneFsButtonService::class.java)
             Settings.Secure.getString(
@@ -161,7 +149,6 @@ object AppPermissionRegistry {
 
     val ACCESS_FINE_LOCATION: AppPermission = RuntimePermission(
         permission = VfsPermissions.ACCESS_FINE_LOCATION,
-        descriptionRes = R.string.permission_location,
         manifestPermission = Manifest.permission.ACCESS_FINE_LOCATION,
         requestCode = 101,
         // Android 12+ expects approximate location in the same request as precise.
@@ -174,15 +161,13 @@ object AppPermissionRegistry {
         private val runtime = RuntimePermission(
             permission = VfsPermission(
                 id = "access_background_location",
-                description = "Read location-dependent state after a boot start."
+                description = "Read location-dependent state after a boot start"
             ),
-            descriptionRes = R.string.permission_background_location,
             manifestPermission = Manifest.permission.ACCESS_BACKGROUND_LOCATION,
             requestCode = 106,
             minSdk = Build.VERSION_CODES.Q
         )
         override val permission = runtime.permission
-        override val descriptionRes = runtime.descriptionRes
 
         override fun isGranted(context: Context): Boolean =
             ACCESS_FINE_LOCATION.isGranted(context) && runtime.isGranted(context)
@@ -212,7 +197,6 @@ object AppPermissionRegistry {
     @SuppressLint("InlinedApi")
     val BLUETOOTH_CONNECT: AppPermission = RuntimePermission(
         permission = VfsPermissions.BLUETOOTH_CONNECT,
-        descriptionRes = R.string.permission_bluetooth_connect,
         manifestPermission = Manifest.permission.BLUETOOTH_CONNECT,
         requestCode = 102,
         minSdk = Build.VERSION_CODES.S
@@ -221,7 +205,6 @@ object AppPermissionRegistry {
     @SuppressLint("InlinedApi")
     val BLUETOOTH_SCAN: AppPermission = RuntimePermission(
         permission = VfsPermissions.BLUETOOTH_SCAN,
-        descriptionRes = R.string.permission_bluetooth_scan,
         manifestPermission = Manifest.permission.BLUETOOTH_SCAN,
         requestCode = 104,
         minSdk = Build.VERSION_CODES.S
@@ -229,14 +212,12 @@ object AppPermissionRegistry {
 
     val READ_PHONE_STATE: AppPermission = RuntimePermission(
         permission = VfsPermissions.READ_PHONE_STATE,
-        descriptionRes = R.string.permission_read_phone_state,
         manifestPermission = Manifest.permission.READ_PHONE_STATE,
         requestCode = 103
     )
 
     val CAMERA: AppPermission = RuntimePermission(
         permission = VfsPermissions.CAMERA,
-        descriptionRes = R.string.permission_camera,
         manifestPermission = Manifest.permission.CAMERA,
         requestCode = 105
     )
