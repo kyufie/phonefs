@@ -1,15 +1,18 @@
 package com.kyufie.phonefs.ui.sections.serverstatus
 
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -24,6 +27,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import com.kyufie.phonefs.R
+import com.kyufie.phonefs.ui.components.SectionCardDefaults
 
 @Composable
 internal fun StartAtBootRow(
@@ -35,26 +39,26 @@ internal fun StartAtBootRow(
     var showInfo by rememberSaveable { mutableStateOf(false) }
 
     Row(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .defaultMinSize(minHeight = 48.dp)
+            .toggleable(value = checked, role = Role.Switch, onValueChange = onCheckedChange)
+            .padding(horizontal = SectionCardDefaults.ContentHorizontalPadding),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(stringResource(R.string.label_start_at_boot))
+        Text(
+            text = stringResource(R.string.label_start_at_boot),
+            style = MaterialTheme.typography.bodyMedium
+        )
         IconButton(onClick = { showInfo = true }) {
             Icon(
                 imageVector = Icons.Rounded.Info,
-                contentDescription = stringResource(R.string.action_start_at_boot_info)
+                contentDescription = stringResource(R.string.action_start_at_boot_info),
+                modifier = Modifier.size(18.dp)
             )
         }
-        Row(
-            modifier = Modifier
-                .weight(1f)
-                .defaultMinSize(minHeight = 48.dp)
-                .toggleable(value = checked, role = Role.Switch, onValueChange = onCheckedChange),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.End
-        ) {
-            Switch(checked = checked, onCheckedChange = null)
-        }
+        Spacer(modifier = Modifier.weight(1f))
+        Switch(checked = checked, onCheckedChange = null)
     }
 
     if (showInfo) {

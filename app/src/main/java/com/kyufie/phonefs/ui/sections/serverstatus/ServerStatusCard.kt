@@ -1,6 +1,8 @@
 package com.kyufie.phonefs.ui.sections.serverstatus
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -25,6 +27,7 @@ import com.kyufie.phonefs.ssh.ListenAddressValidator
 import com.kyufie.phonefs.ssh.NetworkInterfaceOption
 import com.kyufie.phonefs.ssh.ServerListenConfig
 import com.kyufie.phonefs.ui.components.SectionCard
+import com.kyufie.phonefs.ui.components.SectionCardDefaults
 
 data class ServerUiState(
     val isRunning: Boolean,
@@ -116,62 +119,69 @@ fun ServerStatusCard(
     SectionCard(
         icon = Icons.Rounded.Terminal,
         title = stringResource(R.string.section_ssh_server),
-        contentSpacing = 14.dp
+        contentSpacing = 14.dp,
+        contentHorizontalPadding = 0.dp
     ) {
         val showPublicWarning = remember(state.listenConfig.host) {
             ListenAddressValidator.isPublicListenHost(state.listenConfig.host)
         }
 
-        if (showPublicWarning) {
-            PublicExposureWarningBanner(host = state.listenConfig.host)
-            Spacer(modifier = Modifier.height(16.dp))
-        }
-
-        if (!state.isBatteryOptimizationExempt) {
-            BatteryOptimizationWarningBanner(
-                onGrantClick = callbacks.onRequestBatteryOptimizationExemption
-            )
-            Spacer(modifier = Modifier.height(16.dp))
-        }
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.Top,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = SectionCardDefaults.ContentHorizontalPadding)
         ) {
-            ListenAddressDropdown(
-                isRunning = controlsLocked,
-                expanded = listenMenuExpanded,
-                listenHost = state.listenConfig.host,
-                interfaceOptions = state.interfaceOptions,
-                onExpandedChange = { nextExpanded ->
-                    if (!controlsLocked) {
-                        if (nextExpanded) callbacks.onRefreshInterfaces()
-                        listenMenuExpanded = nextExpanded
-                    }
-                },
-                onSelectHost = { host ->
-                    listenMenuExpanded = false
-                    if (ListenAddressValidator.isPublicListenHost(host)) {
-                        pendingPublicHost = host
-                    } else {
-                        applyHostSelection(host)
-                    }
-                },
-                modifier = Modifier.weight(1f)
-            )
+            if (showPublicWarning) {
+                PublicExposureWarningBanner(host = state.listenConfig.host)
+                Spacer(modifier = Modifier.height(16.dp))
+            }
 
-            PortTextField(
-                portInput = portInput,
-                portError = portError,
-                isRunning = controlsLocked,
-                onPortInputChange = ::onPortChange,
-                onCommitPort = ::commitPortIfValid,
-                onDone = {
-                    commitPortIfValid()
-                    focusManager.clearFocus()
-                }
-            )
+            if (!state.isBatteryOptimizationExempt) {
+                BatteryOptimizationWarningBanner(
+                    onGrantClick = callbacks.onRequestBatteryOptimizationExemption
+                )
+                Spacer(modifier = Modifier.height(16.dp))
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.Top,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                ListenAddressDropdown(
+                    isRunning = controlsLocked,
+                    expanded = listenMenuExpanded,
+                    listenHost = state.listenConfig.host,
+                    interfaceOptions = state.interfaceOptions,
+                    onExpandedChange = { nextExpanded ->
+                        if (!controlsLocked) {
+                            if (nextExpanded) callbacks.onRefreshInterfaces()
+                            listenMenuExpanded = nextExpanded
+                        }
+                    },
+                    onSelectHost = { host ->
+                        listenMenuExpanded = false
+                        if (ListenAddressValidator.isPublicListenHost(host)) {
+                            pendingPublicHost = host
+                        } else {
+                            applyHostSelection(host)
+                        }
+                    },
+                    modifier = Modifier.weight(1f)
+                )
+
+                PortTextField(
+                    portInput = portInput,
+                    portError = portError,
+                    isRunning = controlsLocked,
+                    onPortInputChange = ::onPortChange,
+                    onCommitPort = ::commitPortIfValid,
+                    onDone = {
+                        commitPortIfValid()
+                        focusManager.clearFocus()
+                    }
+                )
+            }
         }
 
         Spacer(modifier = Modifier.height(8.dp))
@@ -193,15 +203,17 @@ fun ServerStatusCard(
 
         Spacer(modifier = Modifier.height(8.dp))
 
-        ServerControlButton(
-            isRunning = state.isRunning,
-            isTransitioning = state.isTransitioning,
-            startEnabled = portError == null,
-            onStart = {
-                commitPortIfValid()
-                callbacks.onStart()
-            },
-            onStop = callbacks.onStop
-        )
+        Box(modifier = Modifier.padding(horizontal = SectionCardDefaults.ContentHorizontalPadding)) {
+            ServerControlButton(
+                isRunning = state.isRunning,
+                isTransitioning = state.isTransitioning,
+                startEnabled = portError == null,
+                onStart = {
+                    commitPortIfValid()
+                    callbacks.onStart()
+                },
+                onStop = callbacks.onStop
+            )
+        }
     }
 }

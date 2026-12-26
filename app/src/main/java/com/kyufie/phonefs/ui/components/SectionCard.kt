@@ -23,6 +23,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
+object SectionCardDefaults {
+    val ContentHorizontalPadding = 20.dp
+}
+
 /**
  * Shared card container with a standard icon + title header and optional trailing content.
  */
@@ -33,6 +37,7 @@ fun SectionCard(
     modifier: Modifier = Modifier,
     headerTrailing: (@Composable RowScope.() -> Unit)? = null,
     contentSpacing: Dp = 16.dp,
+    contentHorizontalPadding: Dp = SectionCardDefaults.ContentHorizontalPadding,
     content: @Composable ColumnScope.() -> Unit
 ) {
     Card(
@@ -42,9 +47,11 @@ fun SectionCard(
             containerColor = MaterialTheme.colorScheme.surfaceContainerLow
         )
     ) {
-        Column(modifier = Modifier.padding(20.dp)) {
+        Column(modifier = Modifier.padding(vertical = 20.dp)) {
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = SectionCardDefaults.ContentHorizontalPadding),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
@@ -54,7 +61,16 @@ fun SectionCard(
                 }
             }
             Spacer(modifier = Modifier.height(contentSpacing))
-            content()
+            if (contentHorizontalPadding != 0.dp) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = contentHorizontalPadding),
+                    content = content
+                )
+            } else {
+                content()
+            }
         }
     }
 }
