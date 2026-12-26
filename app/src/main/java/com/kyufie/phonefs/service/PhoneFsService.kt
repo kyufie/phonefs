@@ -381,9 +381,8 @@ class PhoneFsService : Service() {
     }
 
     private fun promoteToForeground(notification: Notification, fromBoot: Boolean) {
-        val sdk = Build.VERSION.SDK_INT
         fun types(hasCamera: Boolean) = foregroundServiceTypes(
-            sdk = sdk,
+            sdk = Build.VERSION.SDK_INT,
             hasLocation = AppPermissionRegistry.ACCESS_FINE_LOCATION.isGranted(applicationContext),
             hasCamera = hasCamera,
             fromBoot = fromBoot,
@@ -393,25 +392,25 @@ class PhoneFsService : Service() {
 
         val hasCamera = AppPermissionRegistry.CAMERA.isGranted(applicationContext)
         val preferred = types(hasCamera)
-        if (preferred == null || sdk < Build.VERSION_CODES.Q) {
-            startForeground(NOTIFICATION_ID, notification)
-            return
-        }
-        // Drop the camera first, so that "Allow all the time" location survives a refusal.
-        for (candidate in listOfNotNull(preferred, types(hasCamera = false)).distinct()) {
-            try {
-                startForeground(NOTIFICATION_ID, notification, candidate)
-                return
-            } catch (e: SecurityException) {
-                Log.w(TAG, "Foreground service types $candidate refused", e)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && preferred != null) {
+            // Drop the camera first, so that "Allow all the time" location survives a refusal.
+            for (candidate in listOfNotNull(preferred, types(hasCamera = false)).distinct()) {
+                try {
+                    startForeground(NOTIFICATION_ID, notification, candidate)
+                    return
+                } catch (e: SecurityException) {
+                    Log.w(TAG, "Foreground service types $candidate refused", e)
+                }
             }
-        }
-        if (sdk >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            startForeground(
-                NOTIFICATION_ID,
-                notification,
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
-            )
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                startForeground(
+                    NOTIFICATION_ID,
+                    notification,
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+                )
+            } else {
+                startForeground(NOTIFICATION_ID, notification)
+            }
         } else {
             startForeground(NOTIFICATION_ID, notification)
         }

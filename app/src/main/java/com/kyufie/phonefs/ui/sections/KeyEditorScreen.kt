@@ -1,8 +1,8 @@
 package com.kyufie.phonefs.ui.sections
 
 import android.content.ClipboardManager
-import android.content.Context
 import androidx.activity.compose.BackHandler
+import androidx.annotation.StringRes
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
@@ -75,7 +75,7 @@ internal fun KeyEditorScreen(
     var grants by remember { mutableStateOf(initialScope?.grants.orEmpty()) }
     var advanced by remember { mutableStateOf(initial.options.isNotEmpty()) }
     var expanded by remember { mutableStateOf(setOf(emptyList<String>())) }
-    var error by remember { mutableStateOf<String?>(null) }
+    var error by remember { mutableStateOf<KeyError?>(null) }
     var isSubmitting by remember { mutableStateOf(false) }
     var pendingLine by remember { mutableStateOf<String?>(null) }
     val tree = remember(scopeEntries) { ScopeTree.fromEntries(scopeEntries) }
@@ -107,20 +107,20 @@ internal fun KeyEditorScreen(
             val result = onSave(line, name, restart)
             // Stays set on success so that nothing can be tapped while the screen leaves.
             isSubmitting = result.isSuccess
-            result.exceptionOrNull()?.let { error = formatKeyError(context, it) }
+            result.exceptionOrNull()?.let { error = formatKeyError(it) }
         }
     }
 
     fun submit() {
         if ('"' in command) {
-            error = context.getString(R.string.error_command_quote)
+            error = KeyError(R.string.error_command_quote)
             return
         }
         if (limited && grants.isEmpty()) {
             // An unreadable existing value is kept so that it is rejected, not widened.
             val keepInvalid = initial.value(SCOPE) != null && initialScope == null
             if (!keepInvalid) {
-                error = context.getString(R.string.error_empty_scope)
+                error = KeyError(R.string.error_empty_scope)
                 return
             }
         }
@@ -191,7 +191,16 @@ internal fun KeyEditorScreen(
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             // At the top so that it is visible next to the Save action.
-            error?.let { item { Text(it, color = MaterialTheme.colorScheme.error) } }
+            error?.let { err ->
+                item {
+                    val text = if (err.arg != null) {
+                        stringResource(err.resId, err.arg)
+                    } else {
+                        stringResource(err.resId)
+                    }
+                    Text(text, color = MaterialTheme.colorScheme.error)
+                }
+            }
             item {
                 OutlinedTextField(
                     shape = FieldShape,
@@ -313,16 +322,18 @@ private fun SwitchRow(label: String, checked: Boolean, enabled: Boolean, onChang
     }
 }
 
-private fun formatKeyError(context: Context, error: Throwable): String = when (error) {
-    is AddKeyException.EmptyKeyException -> context.getString(R.string.error_empty_key)
-    is AddKeyException.DuplicateKeyException -> context.getString(R.string.error_duplicate_key)
-    is AddKeyException.DuplicateKeyNameException -> context.getString(R.string.error_duplicate_key_name)
-    is AddKeyException.InvalidScopeException -> context.getString(R.string.error_invalid_key_scope)
-    is AddKeyException.KeyNotFoundException -> context.getString(R.string.error_key_not_found)
-    is AddKeyException.AmbiguousOptionException -> context.getString(R.string.error_ambiguous_option)
+private class KeyError(@StringRes val resId: Int, val arg: String? = null)
+
+private fun formatKeyError(error: Throwable): KeyError = when (error) {
+    is AddKeyException.EmptyKeyException -> KeyError(R.string.error_empty_key)
+    is AddKeyException.DuplicateKeyException -> KeyError(R.string.error_duplicate_key)
+    is AddKeyException.DuplicateKeyNameException -> KeyError(R.string.error_duplicate_key_name)
+    is AddKeyException.InvalidScopeException -> KeyError(R.string.error_invalid_key_scope)
+    is AddKeyException.KeyNotFoundException -> KeyError(R.string.error_key_not_found)
+    is AddKeyException.AmbiguousOptionException -> KeyError(R.string.error_ambiguous_option)
     is AddKeyException.UnsupportedOptionException ->
-        context.getString(R.string.error_unsupported_key_option, error.option)
+        KeyError(R.string.error_unsupported_key_option, error.option)
     else -> error.message?.takeIf { it.isNotBlank() }
-        ?.let { context.getString(R.string.msg_invalid_key, it) }
-        ?: context.getString(R.string.error_invalid_key)
+        ?.let { KeyError(R.string.msg_invalid_key, it) }
+        ?: KeyError(R.string.error_invalid_key)
 }
