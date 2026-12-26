@@ -50,6 +50,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.kyufie.phonefs.R
 import com.kyufie.phonefs.ssh.AuthorizedKeyItem
+import com.kyufie.phonefs.ui.components.ReleaseNoticeBanner
 import com.kyufie.phonefs.ui.sections.AuthorizedKeysCallbacks
 import com.kyufie.phonefs.ui.sections.AuthorizedKeysCard
 import com.kyufie.phonefs.ui.sections.KeyEditorScreen
@@ -58,6 +59,7 @@ import com.kyufie.phonefs.ui.sections.PermissionsCard
 import com.kyufie.phonefs.ui.sections.serverstatus.ServerCallbacks
 import com.kyufie.phonefs.ui.sections.serverstatus.ServerStatusCard
 import com.kyufie.phonefs.ui.sections.serverstatus.ServerUiState
+import com.kyufie.phonefs.update.ReleaseNotice
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -71,7 +73,9 @@ fun MainScreen(
     authorizedKeysCallbacks: AuthorizedKeysCallbacks,
     scopeEntries: List<String>,
     serverError: String? = null,
-    onDismissServerError: () -> Unit = {}
+    onDismissServerError: () -> Unit = {},
+    releaseNotice: ReleaseNotice? = null,
+    onDismissReleaseNotice: () -> Unit = {}
 ) {
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
@@ -192,6 +196,19 @@ fun MainScreen(
                 contentPadding = PaddingValues(16.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
+                if (releaseNotice != null) {
+                    item(key = "release_notice") {
+                        val uriHandler = LocalUriHandler.current
+                        ReleaseNoticeBanner(
+                            notice = releaseNotice,
+                            onViewRelease = {
+                                runCatching { uriHandler.openUri(releaseNotice.releaseUrl) }
+                            },
+                            onDismiss = onDismissReleaseNotice
+                        )
+                    }
+                }
+
                 item(key = "server") {
                     ServerStatusCard(
                         state = serverState,

@@ -110,4 +110,7 @@
     <string name="error_save_port">Failed to save port</string>
     <string name="action_view_source_github">View source on GitHub</string>
     <string name="url_github_repo" translatable="false">https://github.com/kyufie/phonefs</string>
+    <string name="release_notice_title">Update available: %1$s</string>
+    <string name="action_view_release">View</string>
+    <string name="cd_dismiss_release_notice">Dismiss update notice</string>
 </resources>

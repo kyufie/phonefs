@@ -50,8 +50,14 @@ jobs:
         if: always()
         run: rm -f "${RUNNER_TEMP}/release.jks"
 
+      - name: Generate version metadata
+        run: |
+          printf '{"tag":"%s"}\n' "${GITHUB_REF_NAME}" > "${RUNNER_TEMP}/version.json"
+
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          files: app/build/outputs/apk/release/app-release.apk
+          files: |
+            app/build/outputs/apk/release/app-release.apk
+            ${{ runner.temp }}/version.json
           generate_release_notes: true

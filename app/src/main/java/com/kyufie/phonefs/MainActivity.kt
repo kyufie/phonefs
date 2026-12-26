@@ -3,6 +3,8 @@ package com.kyufie.phonefs
 import android.content.ComponentName
 import android.content.Intent
 import android.content.ServiceConnection
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.IBinder
@@ -38,6 +40,8 @@ import com.kyufie.phonefs.ui.sections.PermissionItemUi
 import com.kyufie.phonefs.ui.sections.serverstatus.ServerCallbacks
 import com.kyufie.phonefs.ui.sections.serverstatus.ServerUiState
 import com.kyufie.phonefs.ui.theme.PhoneFsTheme
+import com.kyufie.phonefs.update.ReleaseChecker
+import com.kyufie.phonefs.update.ReleaseNotice
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -48,6 +52,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var keyStore: AuthorizedKeyStore
     private lateinit var serverConfigStore: ServerConfigStore
     private lateinit var hostKeyManager: HostKeyManager
+    private lateinit var releaseChecker: ReleaseChecker
 
     private var serviceStatus by mutableStateOf(PhoneFsService.ServiceStatus())
     private var listenConfig by mutableStateOf(ServerListenConfig())
@@ -55,6 +60,7 @@ class MainActivity : ComponentActivity() {
     private var permissionItems by mutableStateOf<List<PermissionItemUi>>(emptyList())
     private var authorizedKeys by mutableStateOf<List<AuthorizedKeyItem>>(emptyList())
     private var hostKeyFingerprint by mutableStateOf("")
+    private var releaseNotice by mutableStateOf<ReleaseNotice?>(null)
 
     private var scopeEntries by mutableStateOf<List<String>>(emptyList())
     private var isRestartPending = false
@@ -109,6 +115,16 @@ class MainActivity : ComponentActivity() {
         keyStore = AuthorizedKeyStore(applicationContext)
         serverConfigStore = ServerConfigStore(applicationContext)
         hostKeyManager = HostKeyManager(applicationContext)
+        releaseChecker = ReleaseChecker(
+            context = applicationContext,
+            repoUrl = getString(R.string.url_github_repo),
+            currentVersionName = getAppVersionName()
+        )
+        lifecycleScope.launch {
+            releaseNotice = withContext(Dispatchers.IO) {
+                releaseChecker.checkForUpdate()
+            }
+        }
 
         if (!AppPermissionRegistry.POST_NOTIFICATIONS.isGranted(this)) {
             AppPermissionRegistry.POST_NOTIFICATIONS.request(this)
@@ -232,7 +248,13 @@ class MainActivity : ComponentActivity() {
                     onPermissionClick = onPermissionClick,
                     authorizedKeys = authorizedKeys,
                     scopeEntries = scopeEntries,
-                    authorizedKeysCallbacks = authorizedKeysCallbacks
+                    authorizedKeysCallbacks = authorizedKeysCallbacks,
+                    releaseNotice = releaseNotice,
+                    onDismissReleaseNotice = {
+                        val currentNotice = releaseNotice ?: return@MainScreen
+                        releaseChecker.dismiss(currentNotice.tag)
+                        releaseNotice = null
+                    }
                 )
             }
         }
@@ -383,6 +405,20 @@ class MainActivity : ComponentActivity() {
                 isGranted = entry.isGranted(this)
             )
         }
+    }
+
+    private fun getAppVersionName(): String {
+        return runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                packageManager.getPackageInfo(
+                    packageName,
+                    PackageManager.PackageInfoFlags.of(0)
+                ).versionName
+            } else {
+                @Suppress("DEPRECATION")
+                packageManager.getPackageInfo(packageName, 0).versionName
+            }
+        }.getOrNull().orEmpty()
     }
 
     private data class UiSnapshot(
