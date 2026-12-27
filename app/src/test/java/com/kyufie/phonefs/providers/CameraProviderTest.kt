@@ -81,6 +81,8 @@ class CameraProviderTest {
         assertEquals("640x480\n1920x1080\n", vfs.read("/camera/back/default/resolutions_jpeg"))
         assertEquals("4000x3000\n", vfs.read("/camera/back/default/resolutions_dng"))
         assertThrows(VfsException.UnsupportedNodeException::class.java) { vfs.read("/camera/back/default/resolutions_heic") }
+        assertEquals("true\n", vfs.read("/camera/back/default/flash/present"))
+        assertEquals("false\n", vfs.read("/camera/front/default/flash/present"))
         assertThrows(VfsException.UnsupportedNodeException::class.java) { vfs.read("/camera/front/default/flash/enabled") }
         val frontEntries = vfs.list("/camera/front/default").associateBy { it.name }
         assertFalse(frontEntries.getValue("resolutions_heic").supported)
@@ -130,6 +132,7 @@ class CameraProviderTest {
         assertEquals("true\n", vfs.read("/camera/back/present"))
         assertEquals("false\n", vfs.read("/camera/front/present"))
         assertEquals("false\n", vfs.read("/camera/external/present"))
+        assertEquals("false\n", vfs.read("/camera/back/default/flash/present"))
         assertThrows(VfsException.PermissionDeniedException::class.java) { vfs.read("/camera/back/default/id") }
         assertThrows(VfsException.PermissionDeniedException::class.java) { vfs.read("/camera/back/default/formats") }
         assertThrows(VfsException.PermissionDeniedException::class.java) { vfs.read("/camera/back/default/resolutions_jpeg") }
@@ -143,6 +146,8 @@ class CameraProviderTest {
         assertEquals("false\n", vfs.read("/camera/back/present"))
         assertEquals("false\n", vfs.read("/camera/front/present"))
         assertEquals("false\n", vfs.read("/camera/external/present"))
+        assertEquals("false\n", vfs.read("/camera/default/flash/present"))
+        assertEquals("false\n", vfs.read("/camera/back/default/flash/present"))
         assertEquals(setOf("present", "default", "README"), vfs.list("/camera/back").map { it.name }.toSet())
         assertEquals(setOf("present", "default", "README"), vfs.list("/camera/front").map { it.name }.toSet())
         assertEquals(setOf("present", "default", "README"), vfs.list("/camera/external").map { it.name }.toSet())

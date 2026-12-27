@@ -704,6 +704,13 @@ class CameraProvider(private val source: CameraSource) : VfsDriver {
 
     private fun registerFlash(registry: VfsRegistry, base: String, unit: FlashUnit?) {
         val torch = unit?.let { source.flashSource() }
+        registry.registerFile(
+            "$base/present",
+            StaticFileNode(
+                content = "${unit != null}\n",
+                doc = "Whether this camera has a flash unit (true/false)"
+            )
+        )
         registry.registerFile("$base/enabled", object : WritableFileNode<Boolean> {
             override val doc = "Whether the torch is turned on (true/false)"
             override val capabilities = setOf(VfsOperation.READ, VfsOperation.WRITE, VfsOperation.WATCH)

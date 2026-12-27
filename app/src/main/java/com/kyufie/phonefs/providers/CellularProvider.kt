@@ -389,10 +389,10 @@ class CellularProvider(
             ) { formatIpAddresses(source.snapshot(null).ipAddresses) }
         )
 
-        registry.registerDirectory("/net/cellular/sims")
+        registry.registerDirectory("/net/cellular/sim")
         val slots = source.slotCount()
         registry.registerFile(
-            "/net/cellular/sims/present",
+            "/net/cellular/sim/present",
             netNode(
                 doc = "Whether at least one SIM card is present (true/false)",
                 watcher = { onChanged -> source.watch(null, onChanged) }
@@ -404,10 +404,10 @@ class CellularProvider(
                 "$hasSim\n"
             }
         )
-        registerSimDirectory(registry, "/net/cellular/sims/default", slotIndex = null)
+        registerSimDirectory(registry, "/net/cellular/sim/default", slotIndex = null)
 
         for (slot in 0 until slots) {
-            registerSimDirectory(registry, "/net/cellular/sims/$slot", slotIndex = slot)
+            registerSimDirectory(registry, "/net/cellular/sim/$slot", slotIndex = slot)
         }
     }
 

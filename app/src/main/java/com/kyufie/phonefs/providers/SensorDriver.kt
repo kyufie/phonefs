@@ -53,10 +53,10 @@ class SensorDriver(
 
     override fun register(registry: VfsRegistry) {
         val manager = sensorManager
-        registry.registerDirectory("/sensors")
+        registry.registerDirectory("/sensor")
         for (spec in specs) {
             val rawList = manager?.getSensorList(spec.type).orEmpty()
-            val typeBase = "/sensors/${spec.dirName}"
+            val typeBase = "/sensor/${spec.dirName}"
             registry.registerDirectory(typeBase)
             registry.registerFile(
                 "$typeBase/present",

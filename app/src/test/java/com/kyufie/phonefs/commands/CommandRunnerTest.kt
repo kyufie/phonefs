@@ -336,7 +336,7 @@ class CommandRunnerTest {
                 object : VfsDriver {
                     override fun register(registry: VfsRegistry) {
                         registry.registerFile(
-                            "/sensors/pressure/default/value",
+                            "/sensor/pressure/default/value",
                             object : FileNode {
                                 override val doc: String = "Ambient air pressure (hPa)"
                                 override fun isSupported(): Boolean = false
@@ -349,8 +349,8 @@ class CommandRunnerTest {
         )
         val customRunner = CommandRunner(customVfs)
         assertEquals(
-            listOf("/sensors/pressure/default/value"),
-            customRunner.complete("cat /sensors/pressure/default/val", "/", false).candidates
+            listOf("/sensor/pressure/default/value"),
+            customRunner.complete("cat /sensor/pressure/default/val", "/", false).candidates
         )
 
         fun exec(cmd: String): Triple<CommandResult, String, String> {
@@ -366,16 +366,16 @@ class CommandRunnerTest {
             return Triple(res, outWriter.toString(), errWriter.toString())
         }
 
-        val (lsRes, lsOut, _) = exec("ls /sensors/pressure/default")
+        val (lsRes, lsOut, _) = exec("ls /sensor/pressure/default")
         assertEquals(0, lsRes.exitCode)
         assertEquals("README\nvalue\n", lsOut)
 
-        val (catRes, catOut, catErr) = exec("cat /sensors/pressure/default/value")
+        val (catRes, catOut, catErr) = exec("cat /sensor/pressure/default/value")
         assertEquals(1, catRes.exitCode)
         assertEquals("", catOut)
         assertTrue(catErr.contains("not supported"))
 
-        val (watchRes, _, watchErr) = exec("watch /sensors/pressure/default/value")
+        val (watchRes, _, watchErr) = exec("watch /sensor/pressure/default/value")
         assertEquals(1, watchRes.exitCode)
         assertTrue(watchErr.contains("not supported"))
     }

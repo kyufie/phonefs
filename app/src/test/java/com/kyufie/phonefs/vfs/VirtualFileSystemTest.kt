@@ -89,8 +89,8 @@ class VirtualFileSystemTest {
                         put("value", FakeFileNode("120.0\n", "125.0\n"))
                         put("name", StaticFileNode("Light Sensor\n", doc = "Light sensor name"))
                     }
-                    registry.registerDirectory("/sensors/light/0", light0)
-                    registry.registerDirectory("/sensors/light/default", light0)
+                    registry.registerDirectory("/sensor/light/0", light0)
+                    registry.registerDirectory("/sensor/light/default", light0)
                 }
             },
             object : VfsDriver {
@@ -98,8 +98,8 @@ class VirtualFileSystemTest {
                     val accel0 = DirectoryNode().apply {
                         put("value", FakeFileNode("0.0 9.8 0.0\n"))
                     }
-                    registry.registerDirectory("/sensors/accelerometer/0", accel0)
-                    registry.registerDirectory("/sensors/accelerometer/default", accel0)
+                    registry.registerDirectory("/sensor/accelerometer/0", accel0)
+                    registry.registerDirectory("/sensor/accelerometer/default", accel0)
                 }
             }
         )
@@ -111,35 +111,35 @@ class VirtualFileSystemTest {
         assertEquals("/battery", vfs.resolvePath("battery", "/"))
         assertEquals("/battery/capacity", vfs.resolvePath("./capacity", "/battery"))
         assertEquals("/", vfs.resolvePath("..", "/battery"))
-        assertEquals("/sensors/light/default/value", vfs.resolvePath("../sensors/light/default/value", "/battery"))
+        assertEquals("/sensor/light/default/value", vfs.resolvePath("../sensor/light/default/value", "/battery"))
         assertEquals("/", vfs.resolvePath("../../..", "/battery"))
     }
 
     @Test
     fun `list root and shared subdirectories`() {
         val rootEntries = vfs.list("/")
-        assertEquals(listOf("battery", "sensors"), rootEntries.map { it.name })
+        assertEquals(listOf("battery", "sensor"), rootEntries.map { it.name })
         assertEquals(listOf("README", "capacity"), vfs.list("/battery").map { it.name })
-        assertEquals(listOf("accelerometer", "light"), vfs.list("/sensors").map { it.name })
-        assertEquals(listOf("0", "default"), vfs.list("/sensors/light").map { it.name })
-        assertEquals(listOf("README", "name", "value"), vfs.list("light/default", "/sensors").map { it.name })
+        assertEquals(listOf("accelerometer", "light"), vfs.list("/sensor").map { it.name })
+        assertEquals(listOf("0", "default"), vfs.list("/sensor/light").map { it.name })
+        assertEquals(listOf("README", "name", "value"), vfs.list("light/default", "/sensor").map { it.name })
     }
 
     @Test
     fun `read nodeType and watch nodes including default alias`() {
         assertEquals("85\n", vfs.read("/battery/capacity"))
-        assertEquals("120.0\n", vfs.read("light/0/value", "/sensors"))
-        assertEquals("120.0\n", vfs.read("/sensors/light/default/value"))
-        assertEquals("Light Sensor\n", vfs.read("/sensors/light/default/name"))
+        assertEquals("120.0\n", vfs.read("light/0/value", "/sensor"))
+        assertEquals("120.0\n", vfs.read("/sensor/light/default/value"))
+        assertEquals("Light Sensor\n", vfs.read("/sensor/light/default/name"))
         val watchedValues = mutableListOf<String>()
         assertEquals(
             WatchStopReason.COMPLETED,
-            vfs.watch("/sensors/light/default/value", once = true, onValue = { watchedValues.add(it) }) {}
+            vfs.watch("/sensor/light/default/value", once = true, onValue = { watchedValues.add(it) }) {}
         )
         assertEquals(listOf("125.0\n"), watchedValues)
 
         assertEquals(NodeType.FILE, vfs.nodeType("/battery/capacity"))
-        assertEquals(NodeType.DIRECTORY, vfs.nodeType("/sensors/light/default"))
+        assertEquals(NodeType.DIRECTORY, vfs.nodeType("/sensor/light/default"))
     }
 
     @Test
@@ -154,10 +154,10 @@ class VirtualFileSystemTest {
             vfs.list("/battery/capacity")
         }
         assertThrows(VfsException.UnsupportedWatchException::class.java) {
-            vfs.watch("/sensors/light/default/name", onValue = {}) {}
+            vfs.watch("/sensor/light/default/name", onValue = {}) {}
         }
         assertThrows(VfsException.UnsupportedWatchException::class.java) {
-            vfs.watch("/sensors", onValue = {}) {}
+            vfs.watch("/sensor", onValue = {}) {}
         }
     }
 

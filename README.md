@@ -26,7 +26,7 @@ Once you open the app and start the server, your phone exposes its battery, sens
 │   │       ├── enabled         # Toggle torch (true/false)
 │   │       └── strength        # Torch brightness level
 │   └── back/, front/, external/ ...
-├── sensors/
+├── sensor/
 │   ├── accelerometer/{present, default/, 0/, ...}
 │   ├── light/{present, default/, 0/, ...}
 │   ├── proximity/{present, default/, 0/, ...}
@@ -89,7 +89,7 @@ cat /battery/capacity /battery/status
 Watch your light sensor for changes:
 
 ```bash
-watch /sensors/light/default/value
+watch /sensor/light/default/value
 ```
 
 Dim your screen brightness:

@@ -34,7 +34,7 @@ VALID_CALL_STATES = {"idle", "ringing", "offhook", "unknown"}
 
 
 def _check_slot(ctx: SmokeContext, slot: str, cellular_present: bool) -> None:
-    base = f"/net/cellular/sims/{slot}"
+    base = f"/net/cellular/sim/{slot}"
     if not cellular_present:
         ctx.assert_node_unsupported(f"{base}/carrier")
         return
@@ -71,13 +71,13 @@ def run(ctx: SmokeContext) -> None:
         else:
             ctx.assert_node_unsupported("/net/cellular/ip")
 
-        ctx.assert_bool(ctx.read_node("/net/cellular/sims/present"), "/net/cellular/sims/present")
-        slots = [e[:-1] for e in ctx.ls("/net/cellular/sims") if e.endswith("/")]
-        ctx.assert_in("default", slots, "/net/cellular/sims")
+        ctx.assert_bool(ctx.read_node("/net/cellular/sim/present"), "/net/cellular/sim/present")
+        slots = [e[:-1] for e in ctx.ls("/net/cellular/sim") if e.endswith("/")]
+        ctx.assert_in("default", slots, "/net/cellular/sim")
 
-    ctx.check("cellular", "discover cellular tree and sims", discover)
+    ctx.check("cellular", "discover cellular tree and sim slots", discover)
     for slot in slots:
-        ctx.check("cellular", f"sims/{slot}", lambda s=slot: _check_slot(ctx, s, cellular_present))
+        ctx.check("cellular", f"sim/{slot}", lambda s=slot: _check_slot(ctx, s, cellular_present))
 
 
 SUITE = ProviderSuite(

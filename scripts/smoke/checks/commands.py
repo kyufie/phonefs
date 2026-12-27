@@ -12,7 +12,7 @@ EXPECTED_ROOT_DIRS = {
     "net/",
     "notification/",
     "screen/",
-    "sensors/",
+    "sensor/",
     "system/",
     "tile/",
 }

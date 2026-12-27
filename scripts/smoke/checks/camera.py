@@ -9,6 +9,7 @@ def _inspect_slot(ctx: SmokeContext, camera_base: str, expected_present: bool) -
     if not expected_present:
         ctx.assert_node_unsupported(f"{camera_base}/id")
         ctx.assert_node_unsupported(f"{camera_base}/facing")
+        ctx.assert_eq(ctx.read_node(f"{camera_base}/flash/present"), "false", f"{camera_base}/flash/present")
         return
 
     facing = ctx.read_node(f"{camera_base}/facing")
@@ -29,12 +30,12 @@ def _inspect_slot(ctx: SmokeContext, camera_base: str, expected_present: bool) -
         ctx.assert_true(f"capture_{fmt}" in entries, f"{camera_base}/capture_{fmt} is listed")
         if fmt not in formats:
             ctx.assert_node_unsupported(f"{camera_base}/resolutions_{fmt}")
-    try:
-        torch_available = ctx.read_node(f"{camera_base}/flash/available")
-    except Exception as exc:
-        if "Node is not supported" in str(exc):
-            return
-        raise
+    raw_flash_present = ctx.read_node(f"{camera_base}/flash/present")
+    ctx.assert_bool(raw_flash_present, f"{camera_base}/flash/present")
+    if raw_flash_present == "false":
+        ctx.assert_node_unsupported(f"{camera_base}/flash/available")
+        return
+    torch_available = ctx.read_node(f"{camera_base}/flash/available")
     ctx.assert_bool(torch_available, f"{camera_base}/flash/available")
     if torch_available == "true":
         ctx.assert_bool(ctx.read_node(f"{camera_base}/flash/enabled"), f"{camera_base}/flash/enabled")

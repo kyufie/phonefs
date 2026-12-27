@@ -1,4 +1,4 @@
-"""Smoke checks for SensorDriver (/sensors)."""
+"""Smoke checks for SensorDriver (/sensor)."""
 
 from __future__ import annotations
 
@@ -21,7 +21,7 @@ EXPECTED_SENSOR_MAX_COUNTS = {
 
 
 def _check_sensor_instance(ctx: SmokeContext, sensor_type: str, instance: str, present: bool) -> None:
-    base = f"/sensors/{sensor_type}/{instance}"
+    base = f"/sensor/{sensor_type}/{instance}"
     if not present:
         ctx.assert_node_unsupported(f"{base}/value")
         ctx.assert_node_unsupported(f"{base}/name")
@@ -52,30 +52,30 @@ def run(ctx: SmokeContext) -> None:
     discovered: list[tuple[str, bool, list[str]]] = []
 
     def discover() -> None:
-        sensor_types = [e[:-1] for e in ctx.ls("/sensors") if e.endswith("/")]
-        ctx.assert_true(bool(sensor_types), "expected sensor directories under /sensors")
+        sensor_types = [e[:-1] for e in ctx.ls("/sensor") if e.endswith("/")]
+        ctx.assert_true(bool(sensor_types), "expected sensor directories under /sensor")
         for sensor_type in sensor_types:
-            raw_present = ctx.read_node(f"/sensors/{sensor_type}/present")
-            ctx.assert_bool(raw_present, f"/sensors/{sensor_type}/present")
+            raw_present = ctx.read_node(f"/sensor/{sensor_type}/present")
+            ctx.assert_bool(raw_present, f"/sensor/{sensor_type}/present")
             present = raw_present == "true"
-            instances = [e[:-1] for e in ctx.ls(f"/sensors/{sensor_type}") if e.endswith("/")]
-            ctx.assert_in("default", instances, f"/sensors/{sensor_type}")
+            instances = [e[:-1] for e in ctx.ls(f"/sensor/{sensor_type}") if e.endswith("/")]
+            ctx.assert_in("default", instances, f"/sensor/{sensor_type}")
             if present:
-                ctx.assert_in("0", instances, f"/sensors/{sensor_type}")
+                ctx.assert_in("0", instances, f"/sensor/{sensor_type}")
             discovered.append((sensor_type, present, instances))
 
-    ctx.check("sensors", "discover sensor tree", discover)
+    ctx.check("sensor", "discover sensor tree", discover)
     for sensor_type, present, instances in discovered:
         for instance in instances:
             ctx.check(
-                "sensors",
+                "sensor",
                 f"{sensor_type}/{instance}",
                 lambda st=sensor_type, inst=instance, p=present: _check_sensor_instance(ctx, st, inst, p),
             )
 
 
 SUITE = ProviderSuite(
-    name="sensors",
-    description="SensorDriver (/sensors/*)",
+    name="sensor",
+    description="SensorDriver (/sensor/*)",
     run=run,
 )

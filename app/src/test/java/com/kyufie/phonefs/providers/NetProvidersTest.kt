@@ -306,44 +306,44 @@ class NetProvidersTest {
     }
 
     @Test
-    fun `cellular provider exposes present, ip, and sims subdirectories`() {
+    fun `cellular provider exposes present, ip, and sim subdirectories`() {
         val source = FakeCellularSource()
         val deniedVfs = VirtualFileSystem(
             drivers = listOf(CellularProvider(source)),
             permissionChecker = checkerFor()
         )
-        assertEquals(setOf("present", "ip", "sims", "README"), deniedVfs.list("/net/cellular").map { it.name }.toSet())
+        assertEquals(setOf("present", "ip", "sim", "README"), deniedVfs.list("/net/cellular").map { it.name }.toSet())
         assertEquals("true\n", deniedVfs.read("/net/cellular/present"))
         assertEquals("10.0.0.5\n", deniedVfs.read("/net/cellular/ip"))
-        assertEquals(setOf("present", "default", "0", "1", "README"), deniedVfs.list("/net/cellular/sims").map { it.name }.toSet())
-        assertEquals("true\n", deniedVfs.read("/net/cellular/sims/present"))
-        assertEquals("T-Mobile\n", deniedVfs.read("/net/cellular/sims/default/carrier"))
+        assertEquals(setOf("present", "default", "0", "1", "README"), deniedVfs.list("/net/cellular/sim").map { it.name }.toSet())
+        assertEquals("true\n", deniedVfs.read("/net/cellular/sim/present"))
+        assertEquals("T-Mobile\n", deniedVfs.read("/net/cellular/sim/default/carrier"))
         assertThrows(VfsException.NotFoundException::class.java) {
-            deniedVfs.read("/net/cellular/sims/0/ip")
+            deniedVfs.read("/net/cellular/sim/0/ip")
         }
-        assertEquals("AT&T\n", deniedVfs.read("/net/cellular/sims/1/carrier"))
-        assertEquals("true\n", deniedVfs.read("/net/cellular/sims/1/roaming"))
-        assertEquals("2\n", deniedVfs.read("/net/cellular/sims/1/signal_level"))
+        assertEquals("AT&T\n", deniedVfs.read("/net/cellular/sim/1/carrier"))
+        assertEquals("true\n", deniedVfs.read("/net/cellular/sim/1/roaming"))
+        assertEquals("2\n", deniedVfs.read("/net/cellular/sim/1/signal_level"))
         assertThrows(VfsException.PermissionDeniedException::class.java) {
-            deniedVfs.read("/net/cellular/sims/default/network_type")
+            deniedVfs.read("/net/cellular/sim/default/network_type")
         }
         assertThrows(VfsException.PermissionDeniedException::class.java) {
-            deniedVfs.read("/net/cellular/sims/1/call_state")
+            deniedVfs.read("/net/cellular/sim/1/call_state")
         }
 
         val grantedVfs = VirtualFileSystem(
             drivers = listOf(CellularProvider(source)),
             permissionChecker = checkerFor(VfsPermissions.READ_PHONE_STATE)
         )
-        assertEquals("nr\n", grantedVfs.read("/net/cellular/sims/default/network_type"))
-        assertEquals("true\n", grantedVfs.read("/net/cellular/sims/default/data_enabled"))
-        assertEquals("lte\n", grantedVfs.read("/net/cellular/sims/1/network_type"))
-        assertEquals("ringing\n", grantedVfs.read("/net/cellular/sims/1/call_state"))
+        assertEquals("nr\n", grantedVfs.read("/net/cellular/sim/default/network_type"))
+        assertEquals("true\n", grantedVfs.read("/net/cellular/sim/default/data_enabled"))
+        assertEquals("lte\n", grantedVfs.read("/net/cellular/sim/1/network_type"))
+        assertEquals("ringing\n", grantedVfs.read("/net/cellular/sim/1/call_state"))
 
         val values = mutableListOf<String>()
         val started = CountDownLatch(1)
         val future = CompletableFuture.supplyAsync {
-            grantedVfs.watch("/net/cellular/sims/1/signal_level", once = true, onValue = {
+            grantedVfs.watch("/net/cellular/sim/1/signal_level", once = true, onValue = {
                 values.add(it)
             }, registerCancel = {
                 started.countDown()
@@ -359,11 +359,11 @@ class NetProvidersTest {
 
         source.snapshots[0] = source.snapshots[0]!!.copy(simState = "absent")
         source.snapshots[1] = source.snapshots[1]!!.copy(simState = "absent")
-        assertEquals("false\n", grantedVfs.read("/net/cellular/sims/present"))
+        assertEquals("false\n", grantedVfs.read("/net/cellular/sim/present"))
 
         source.supported = false
         assertEquals("false\n", grantedVfs.read("/net/cellular/present"))
-        assertEquals("false\n", grantedVfs.read("/net/cellular/sims/present"))
+        assertEquals("false\n", grantedVfs.read("/net/cellular/sim/present"))
         assertThrows(VfsException.UnsupportedNodeException::class.java) {
             grantedVfs.read("/net/cellular/ip")
         }
