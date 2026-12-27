@@ -383,7 +383,7 @@ class NotificationProvider(
     }
 
     private inner class PostNode : FileNode {
-        override val doc = "Post a plain-text notification with default title and auto-generated id"
+        override val doc = "Post a plain-text notification"
 
         override val capabilities = setOf(VfsOperation.ACTION)
         override val actionArgs = listOf(
