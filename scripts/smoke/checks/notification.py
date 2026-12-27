@@ -72,6 +72,14 @@ def _check_post_watch_dismiss(ctx: SmokeContext) -> None:
         ctx.assert_eq(kv_row[4], "SmokeKV", "kv notification title")
         ctx.assert_eq(kv_row[5], r"Line1\nLine2", "named notification text (TSV-escaped)")
 
+        ongoing_id = ctx.action_node("/notification/post", "text=Smoke ongoing notification", "ongoing=true")
+        ctx.assert_true(bool(ongoing_id), "/notification/post ongoing returned empty id")
+        posted_ids.append(ongoing_id)
+
+        ongoing_row = _wait_for_id_in_list(ctx, ongoing_id, present=True)
+        assert ongoing_row is not None
+        ctx.assert_eq(ongoing_row[3], "true", "ongoing notification flag")
+
         ctx.action_node("/notification/dismiss", plain_id)
         _wait_for_id_in_list(ctx, plain_id, present=False)
         posted_ids.remove(plain_id)
@@ -79,6 +87,10 @@ def _check_post_watch_dismiss(ctx: SmokeContext) -> None:
         ctx.action_node("/notification/dismiss", kv_id)
         _wait_for_id_in_list(ctx, kv_id, present=False)
         posted_ids.remove(kv_id)
+
+        ctx.action_node("/notification/dismiss", ongoing_id)
+        _wait_for_id_in_list(ctx, ongoing_id, present=False)
+        posted_ids.remove(ongoing_id)
 
         events_out = events_watch.wait(timeout=8.0)
 
@@ -89,7 +101,14 @@ def _check_post_watch_dismiss(ctx: SmokeContext) -> None:
         ctx.assert_in(row[0], {"posted", "removed"}, "notification event type")
 
     observed = {(row[0], row[1]) for row in event_rows}
-    for expected_pair in (("posted", plain_id), ("posted", kv_id), ("removed", plain_id), ("removed", kv_id)):
+    for expected_pair in (
+        ("posted", plain_id),
+        ("posted", kv_id),
+        ("posted", ongoing_id),
+        ("removed", plain_id),
+        ("removed", kv_id),
+        ("removed", ongoing_id),
+    ):
         ctx.assert_in(expected_pair, observed, "notification lifecycle events")
 
 
@@ -98,6 +117,10 @@ def _check_invalid_writes(ctx: SmokeContext) -> None:
     ctx.assert_action_rejected("/notification/post", "   ", expected_exit=1)
     ctx.assert_action_rejected("/notification/post", "text=Hi", "priority=urgent", expected_exit=1)
     ctx.assert_action_rejected("/notification/dismiss", "nonexistent-smoke-id-99999", expected_exit=1)
+    rows = _parse_list_rows(ctx.read_node("/notification/list"))
+    fg_rows = [row for row in rows if row[1] == "com.kyufie.phonefs" and row[3] == "true"]
+    if fg_rows:
+        ctx.assert_action_rejected("/notification/dismiss", fg_rows[0][0], expected_exit=1)
 
 
 def run(ctx: SmokeContext) -> None:

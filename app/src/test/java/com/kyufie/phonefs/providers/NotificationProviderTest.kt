@@ -27,6 +27,7 @@ class NotificationProviderTest {
         val active = mutableListOf<NotificationRecord>()
         val postedRequests = mutableListOf<NotificationPostRequest>()
         val dismissedIds = mutableListOf<String>()
+        val undismissibleIds = mutableSetOf<String>()
         var dismissedAllCount = 0
 
         private val nextPostedAlias = AtomicInteger(1)
@@ -49,13 +50,17 @@ class NotificationProviderTest {
             }
         }
 
-        override fun dismiss(id: String): Boolean {
-            val removed = active.removeAll { it.id == id }
-            if (removed) {
-                dismissedIds.add(id)
-                snapshotListener?.invoke()
+        override fun dismiss(id: String): NotificationDismissResult {
+            if (id in undismissibleIds && active.any { it.id == id }) {
+                return NotificationDismissResult.NOT_DISMISSIBLE
             }
-            return removed
+            val removed = active.removeAll { it.id == id }
+            if (!removed) {
+                return NotificationDismissResult.NOT_FOUND
+            }
+            dismissedIds.add(id)
+            snapshotListener?.invoke()
+            return NotificationDismissResult.DISMISSED
         }
 
         override fun dismissAll() {
@@ -255,7 +260,7 @@ class NotificationProviderTest {
     }
 
     @Test
-    fun `dismiss cancels by id or all and rejects unknown or blank id`() {
+    fun `dismiss cancels by id or all and rejects unknown, blank, or undismissible id`() {
         val source = FakeNotificationSource().apply {
             active.add(
                 NotificationRecord("k1", "com.a", 1L, false, "A", "Body")
@@ -263,11 +268,18 @@ class NotificationProviderTest {
             active.add(
                 NotificationRecord("k2", "com.b", 2L, true, "B", "Ongoing")
             )
+            undismissibleIds.add("k2")
         }
         val vfs = buildVfs(source)
 
         vfs.action("/notification/dismiss", rawArgs = listOf("k1"))
         assertEquals(listOf("k1"), source.dismissedIds)
+        assertEquals(1, source.active.size)
+
+        val err = assertThrows(ProviderException.InvalidValueException::class.java) {
+            vfs.action("/notification/dismiss", rawArgs = listOf("k2"))
+        }
+        assertTrue(err.message.orEmpty().contains("ongoing"))
         assertEquals(1, source.active.size)
 
         assertThrows(ProviderException.InvalidValueException::class.java) {
@@ -279,6 +291,34 @@ class NotificationProviderTest {
 
         vfs.action("/notification/dismiss", rawArgs = listOf("all"))
         assertEquals(1, source.dismissedAllCount)
+    }
+
+    @Test
+    fun `classifyDismissStrategy selects listener, notification manager, or undismissible`() {
+        assertEquals(
+            DismissStrategy.LISTENER_CANCEL,
+            classifyDismissStrategy(isOwnPackage = false, isOngoing = false, isForegroundService = false)
+        )
+        assertEquals(
+            DismissStrategy.LISTENER_CANCEL,
+            classifyDismissStrategy(isOwnPackage = true, isOngoing = false, isForegroundService = false)
+        )
+        assertEquals(
+            DismissStrategy.OWN_PACKAGE_MANAGER_CANCEL,
+            classifyDismissStrategy(isOwnPackage = true, isOngoing = true, isForegroundService = false)
+        )
+        assertEquals(
+            DismissStrategy.UNDISMISSIBLE,
+            classifyDismissStrategy(isOwnPackage = false, isOngoing = true, isForegroundService = false)
+        )
+        assertEquals(
+            DismissStrategy.UNDISMISSIBLE,
+            classifyDismissStrategy(isOwnPackage = true, isOngoing = true, isForegroundService = true)
+        )
+        assertEquals(
+            DismissStrategy.UNDISMISSIBLE,
+            classifyDismissStrategy(isOwnPackage = false, isOngoing = true, isForegroundService = true)
+        )
     }
 
     @Test

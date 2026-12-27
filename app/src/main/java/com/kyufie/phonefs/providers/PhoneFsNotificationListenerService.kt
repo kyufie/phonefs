@@ -1,11 +1,32 @@
 package com.kyufie.phonefs.providers
 
 import android.app.Notification
+import android.app.NotificationManager
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArraySet
 import java.util.concurrent.atomic.AtomicInteger
+
+internal enum class DismissStrategy {
+    LISTENER_CANCEL,
+    OWN_PACKAGE_MANAGER_CANCEL,
+    UNDISMISSIBLE
+}
+
+internal fun classifyDismissStrategy(
+    isOwnPackage: Boolean,
+    isOngoing: Boolean,
+    isForegroundService: Boolean
+): DismissStrategy {
+    if (isForegroundService) return DismissStrategy.UNDISMISSIBLE
+    if (!isOngoing) return DismissStrategy.LISTENER_CANCEL
+    return if (isOwnPackage) {
+        DismissStrategy.OWN_PACKAGE_MANAGER_CANCEL
+    } else {
+        DismissStrategy.UNDISMISSIBLE
+    }
+}
 
 internal data class PostedNotificationIdentity(
     val androidId: Int,
@@ -189,15 +210,33 @@ class PhoneFsNotificationListenerService : NotificationListenerService() {
         return filterGroupSummaries(raw)
     }
 
-    fun dismissById(aliasOrKey: String): Boolean {
-        val targetKey = aliases.resolveKey(aliasOrKey) ?: return false
+    fun dismissById(aliasOrKey: String): NotificationDismissResult {
+        val targetKey = aliases.resolveKey(aliasOrKey) ?: return NotificationDismissResult.NOT_FOUND
         val match = try {
             activeNotifications?.firstOrNull { it.key == targetKey }
         } catch (_: SecurityException) {
             null
-        } ?: return false
-        cancelNotification(match.key)
-        return true
+        } ?: return NotificationDismissResult.NOT_FOUND
+
+        val flags = match.notification.flags
+        val strategy = classifyDismissStrategy(
+            isOwnPackage = match.packageName == packageName,
+            isOngoing = (flags and Notification.FLAG_ONGOING_EVENT) != 0,
+            isForegroundService = (flags and Notification.FLAG_FOREGROUND_SERVICE) != 0
+        )
+        return when (strategy) {
+            DismissStrategy.LISTENER_CANCEL -> {
+                cancelNotification(match.key)
+                NotificationDismissResult.DISMISSED
+            }
+            DismissStrategy.OWN_PACKAGE_MANAGER_CANCEL -> {
+                val nm = getSystemService(NotificationManager::class.java)
+                    ?: return NotificationDismissResult.NOT_DISMISSIBLE
+                nm.cancel(match.tag, match.id)
+                NotificationDismissResult.DISMISSED
+            }
+            DismissStrategy.UNDISMISSIBLE -> NotificationDismissResult.NOT_DISMISSIBLE
+        }
     }
 
     fun dismissAllActive() {

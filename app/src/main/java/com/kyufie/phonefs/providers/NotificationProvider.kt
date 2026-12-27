@@ -61,13 +61,19 @@ data class NotificationPostRequest(
     val ongoing: Boolean = false
 )
 
+enum class NotificationDismissResult {
+    DISMISSED,
+    NOT_FOUND,
+    NOT_DISMISSIBLE
+}
+
 interface NotificationSource {
     fun activeNotifications(): List<NotificationRecord>
     fun watch(
         onSnapshotChanged: () -> Unit,
         onEvent: (NotificationEvent) -> Unit
     ): () -> Unit
-    fun dismiss(id: String): Boolean
+    fun dismiss(id: String): NotificationDismissResult
     fun dismissAll()
     fun post(request: NotificationPostRequest): String
 }
@@ -198,8 +204,9 @@ class AndroidNotificationSource(private val context: Context) : NotificationSour
         return PhoneFsNotificationListenerService.addListener(listener)
     }
 
-    override fun dismiss(id: String): Boolean {
-        val service = PhoneFsNotificationListenerService.instance ?: return false
+    override fun dismiss(id: String): NotificationDismissResult {
+        val service = PhoneFsNotificationListenerService.instance
+            ?: return NotificationDismissResult.NOT_FOUND
         return service.dismissById(id)
     }
 
@@ -365,10 +372,13 @@ class NotificationProvider(
                 source.dismissAll()
                 return ActionOutput.Text("")
             }
-            if (!source.dismiss(target)) {
-                throw ProviderException.InvalidValueException("No active notification with id: $target")
+            when (source.dismiss(target)) {
+                NotificationDismissResult.DISMISSED -> return ActionOutput.Text("")
+                NotificationDismissResult.NOT_FOUND ->
+                    throw ProviderException.InvalidValueException("No active notification with id: $target")
+                NotificationDismissResult.NOT_DISMISSIBLE ->
+                    throw ProviderException.InvalidValueException("Notification $target is ongoing and cannot be dismissed")
             }
-            return ActionOutput.Text("")
         }
     }
 
