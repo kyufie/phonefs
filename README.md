@@ -20,8 +20,8 @@ Once you open the app and start the server, your phone exposes its battery, sens
 ├── camera/
 │   ├── present                 # Whether any camera hardware is present
 │   ├── default/
+│   │   ├── formats             # Supported formats & resolutions
 │   │   ├── capture_<format>    # Take a photo
-│   │   ├── resolutions_<format> # Supported dimensions
 │   │   └── flash/
 │   │       ├── enabled         # Toggle torch (true/false)
 │   │       └── strength        # Torch brightness level

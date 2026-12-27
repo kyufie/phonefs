@@ -606,14 +606,15 @@ class CameraProvider(private val source: CameraSource) : VfsDriver {
                 return source.watchAvailability(camera.id) { emit(read()) }
             }
         })
-        val supportedFormats = CameraFormat.entries.filter {
-            info?.resolutionsByFormat?.get(it).orEmpty().isNotEmpty()
+        val supportedFormats = CameraFormat.entries.mapNotNull { format ->
+            info?.resolutionsByFormat?.get(format)?.takeIf { it.isNotEmpty() }?.let { format to it }
         }
         val formatsContent = supportedFormats.joinToString(
             separator = "\n",
             postfix = if (supportedFormats.isEmpty()) "" else "\n"
-        ) { it.id }
-        val formatsDoc = "Supported capture formats (${CameraFormat.entries.joinToString(", ") { it.id }})"
+        ) { (format, sizes) -> "${format.id}\t${sizes.joinToString(" ")}" }
+        val formatsDoc =
+            "Supported capture formats (${CameraFormat.entries.joinToString(", ") { it.id }}) and space-separated sizes (<width>x<height>) as TSV (format, resolutions)"
         registry.registerFile(
             "$base/formats",
             if (info != null && supportedFormats.isNotEmpty()) {
@@ -624,19 +625,6 @@ class CameraProvider(private val source: CameraSource) : VfsDriver {
         )
         for (format in CameraFormat.entries) {
             val sizes = info?.resolutionsByFormat?.get(format).orEmpty()
-            val resolutionContent = sizes.joinToString(
-                separator = "\n",
-                postfix = if (sizes.isEmpty()) "" else "\n"
-            )
-            val resolutionDoc = "Supported ${format.label} sizes (<width>x<height>)"
-            registry.registerFile(
-                "$base/resolutions_${format.id}",
-                if (info != null && sizes.isNotEmpty()) {
-                    protectedStatic(resolutionContent, resolutionDoc)
-                } else {
-                    protectedStatic("", resolutionDoc, false)
-                }
-            )
             val args = buildList {
                 add(
                     ActionArg(

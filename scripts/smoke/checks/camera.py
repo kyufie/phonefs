@@ -9,6 +9,7 @@ def _inspect_slot(ctx: SmokeContext, camera_base: str, expected_present: bool) -
     if not expected_present:
         ctx.assert_node_unsupported(f"{camera_base}/id")
         ctx.assert_node_unsupported(f"{camera_base}/facing")
+        ctx.assert_node_unsupported(f"{camera_base}/formats")
         ctx.assert_eq(ctx.read_node(f"{camera_base}/flash/present"), "false", f"{camera_base}/flash/present")
         return
 
@@ -17,19 +18,23 @@ def _inspect_slot(ctx: SmokeContext, camera_base: str, expected_present: bool) -
     ctx.assert_eq(ctx.read_node(f"{camera_base}/available"), "true", f"{camera_base}/available")
     entries = ctx.ls(camera_base)
     known_formats = ("jpeg", "png", "heic", "jpeg_r", "heic_ultrahdr", "dng")
-    formats = ctx.read_node(f"{camera_base}/formats").splitlines()
-    ctx.assert_true(bool(formats), f"{camera_base}/formats is non-empty")
-    for fmt in formats:
+    format_lines = ctx.read_node(f"{camera_base}/formats").splitlines()
+    ctx.assert_true(bool(format_lines), f"{camera_base}/formats is non-empty")
+    seen_formats: set[str] = set()
+    for line in format_lines:
+        parts = line.split("\t")
+        ctx.assert_eq(len(parts), 2, f"{camera_base}/formats row column count")
+        fmt, raw_resolutions = parts
         ctx.assert_enum(fmt, known_formats, f"{camera_base}/formats")
-        resolutions = ctx.read_node(f"{camera_base}/resolutions_{fmt}").splitlines()
-        ctx.assert_true(bool(resolutions), f"{camera_base}/resolutions_{fmt} is non-empty")
+        ctx.assert_true(fmt not in seen_formats, f"{camera_base}/formats duplicate format {fmt}")
+        seen_formats.add(fmt)
+        resolutions = raw_resolutions.split(" ")
+        ctx.assert_true(bool(resolutions), f"{camera_base}/formats resolutions for {fmt} is non-empty")
         for size in resolutions:
-            ctx.assert_regex(size, r"^\d+x\d+$", f"{camera_base}/resolutions_{fmt}")
+            ctx.assert_regex(size, r"^\d+x\d+$", f"{camera_base}/formats ({fmt})")
     for fmt in known_formats:
-        ctx.assert_true(f"resolutions_{fmt}" in entries, f"{camera_base}/resolutions_{fmt} is listed")
+        ctx.assert_true(f"resolutions_{fmt}" not in entries, f"{camera_base}/resolutions_{fmt} is absent")
         ctx.assert_true(f"capture_{fmt}" in entries, f"{camera_base}/capture_{fmt} is listed")
-        if fmt not in formats:
-            ctx.assert_node_unsupported(f"{camera_base}/resolutions_{fmt}")
     raw_flash_present = ctx.read_node(f"{camera_base}/flash/present")
     ctx.assert_bool(raw_flash_present, f"{camera_base}/flash/present")
     if raw_flash_present == "false":

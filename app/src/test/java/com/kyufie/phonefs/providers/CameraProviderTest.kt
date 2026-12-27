@@ -76,16 +76,20 @@ class CameraProviderTest {
         assertEquals("f0\n", vfs.read("/camera/front/0/id"))
         assertEquals("e0\n", vfs.read("/camera/external/default/id"))
         assertEquals("e0\n", vfs.read("/camera/external/0/id"))
-        assertEquals("jpeg\npng\ndng\n", vfs.read("/camera/back/default/formats"))
-        assertEquals("jpeg\npng\n", vfs.read("/camera/front/default/formats"))
-        assertEquals("640x480\n1920x1080\n", vfs.read("/camera/back/default/resolutions_jpeg"))
-        assertEquals("4000x3000\n", vfs.read("/camera/back/default/resolutions_dng"))
-        assertThrows(VfsException.UnsupportedNodeException::class.java) { vfs.read("/camera/back/default/resolutions_heic") }
+        assertEquals(
+            "jpeg\t640x480 1920x1080\npng\t640x480 1920x1080\ndng\t4000x3000\n",
+            vfs.read("/camera/back/default/formats")
+        )
+        assertEquals(
+            "jpeg\t320x240\npng\t320x240\n",
+            vfs.read("/camera/front/default/formats")
+        )
         assertEquals("true\n", vfs.read("/camera/back/default/flash/present"))
         assertEquals("false\n", vfs.read("/camera/front/default/flash/present"))
         assertThrows(VfsException.UnsupportedNodeException::class.java) { vfs.read("/camera/front/default/flash/enabled") }
         val frontEntries = vfs.list("/camera/front/default").associateBy { it.name }
-        assertFalse(frontEntries.getValue("resolutions_heic").supported)
+        assertFalse("resolutions_jpeg" in frontEntries)
+        assertFalse("resolutions_heic" in frontEntries)
         assertFalse(frontEntries.getValue("capture_heic").supported)
         val frontFlash = vfs.list("/camera/front/default/flash").associateBy { it.name }
         assertEquals(setOf(com.kyufie.phonefs.vfs.VfsOperation.READ, com.kyufie.phonefs.vfs.VfsOperation.WRITE, com.kyufie.phonefs.vfs.VfsOperation.WATCH), frontFlash.getValue("enabled").capabilities)
@@ -135,7 +139,6 @@ class CameraProviderTest {
         assertEquals("false\n", vfs.read("/camera/back/default/flash/present"))
         assertThrows(VfsException.PermissionDeniedException::class.java) { vfs.read("/camera/back/default/id") }
         assertThrows(VfsException.PermissionDeniedException::class.java) { vfs.read("/camera/back/default/formats") }
-        assertThrows(VfsException.PermissionDeniedException::class.java) { vfs.read("/camera/back/default/resolutions_jpeg") }
         assertThrows(VfsException.PermissionDeniedException::class.java) { vfs.action("/camera/back/default/capture_jpeg") }
     }
 
@@ -153,7 +156,6 @@ class CameraProviderTest {
         assertEquals(setOf("present", "default", "README"), vfs.list("/camera/external").map { it.name }.toSet())
         assertThrows(VfsException.UnsupportedNodeException::class.java) { vfs.read("/camera/default/id") }
         assertThrows(VfsException.UnsupportedNodeException::class.java) { vfs.read("/camera/default/formats") }
-        assertThrows(VfsException.UnsupportedNodeException::class.java) { vfs.read("/camera/default/resolutions_jpeg") }
         assertThrows(VfsException.UnsupportedNodeException::class.java) { vfs.action("/camera/default/capture_jpeg") }
         assertThrows(VfsException.UnsupportedNodeException::class.java) { vfs.read("/camera/external/default/id") }
     }
