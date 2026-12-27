@@ -32,7 +32,7 @@ def _check_bluetooth_nodes(ctx: SmokeContext) -> None:
             ctx.assert_true(len(parts) >= 3, f"malformed /net/bluetooth/bonded row: {line!r}")
             ctx.assert_in(parts[1], VALID_DEV_TYPES, "bonded device type")
 
-    ctx.assert_ip_lines(ctx.read_node("/net/bluetooth/ip"), context="/net/bluetooth/ip")
+    ctx.assert_ip_list(ctx.read_node("/net/bluetooth/ip"), context="/net/bluetooth/ip")
     ctx.assert_watch_bounded("/net/bluetooth/state", duration=0.5)
     ctx.assert_watch_unsupported("/net/bluetooth/bonded")
 

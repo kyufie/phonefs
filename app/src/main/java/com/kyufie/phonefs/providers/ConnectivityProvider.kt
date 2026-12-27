@@ -263,8 +263,10 @@ class AndroidConnectivitySource(private val context: Context) : ConnectivitySour
     private fun linkInfo(linkProps: LinkProperties?): ConnectivityLinkInfo {
         return ConnectivityLinkInfo(
             interfaceName = linkProps?.interfaceName?.takeIf { it.isNotBlank() },
-            ipAddresses = linkProps?.linkAddresses?.mapNotNull { it.address?.hostAddress } ?: emptyList(),
-            dnsServers = linkProps?.dnsServers?.mapNotNull { it.hostAddress } ?: emptyList()
+            ipAddresses = linkProps?.linkAddresses?.mapNotNull { it.address?.hostAddress }?.distinct()
+                ?: emptyList(),
+            dnsServers = linkProps?.dnsServers?.mapNotNull { it.hostAddress }?.distinct()
+                ?: emptyList()
         )
     }
 
@@ -346,19 +348,15 @@ class ConnectivityProvider(
         registry.registerFile(
             "/net/ip",
             connectivityNode(
-                doc = "IP addresses assigned to the active default network (one per line, or none)"
+                doc = "IP addresses assigned to the active default network (space-separated, or none)"
             ) { update -> update.link?.let { formatIpAddresses(it.ipAddresses) } }
         )
 
         registry.registerFile(
             "/net/dns",
             connectivityNode(
-                doc = "DNS server addresses for the active default network (one per line, or none)"
-            ) { update ->
-                update.link?.let {
-                    if (it.dnsServers.isEmpty()) "none\n" else it.dnsServers.joinToString("\n", postfix = "\n")
-                }
-            }
+                doc = "DNS server addresses for the active default network (space-separated, or none)"
+            ) { update -> update.link?.let { formatIpAddresses(it.dnsServers) } }
         )
     }
 

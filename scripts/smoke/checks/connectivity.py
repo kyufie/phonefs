@@ -17,8 +17,8 @@ def _check_connectivity_nodes(ctx: SmokeContext) -> None:
 
     iface = ctx.read_node("/net/interface")
     ctx.assert_true(bool(iface), "/net/interface must be non-empty")
-    ctx.assert_ip_lines(ctx.read_node("/net/ip"), context="/net/ip")
-    ctx.assert_ip_lines(ctx.read_node("/net/dns"), context="/net/dns")
+    ctx.assert_ip_list(ctx.read_node("/net/ip"), context="/net/ip")
+    ctx.assert_ip_list(ctx.read_node("/net/dns"), context="/net/dns")
 
 
 def _check_watch(ctx: SmokeContext) -> None:

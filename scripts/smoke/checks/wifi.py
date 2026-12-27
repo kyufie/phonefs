@@ -41,7 +41,7 @@ def _check_wifi_nodes(ctx: SmokeContext) -> None:
         ctx.assert_int(freq, min_val=1, context="/net/wifi/frequency")
 
     ctx.assert_enum(ctx.read_node("/net/wifi/security"), VALID_SECURITY, context="/net/wifi/security")
-    ctx.assert_ip_lines(ctx.read_node("/net/wifi/ip"), context="/net/wifi/ip")
+    ctx.assert_ip_list(ctx.read_node("/net/wifi/ip"), context="/net/wifi/ip")
     ctx.assert_watch_bounded("/net/wifi/state", duration=0.5)
 
 

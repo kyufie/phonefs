@@ -296,7 +296,7 @@ class BluetoothProvider(
         registry.registerFile(
             "/net/bluetooth/ip",
             netNode(
-                doc = "IP addresses assigned to the Bluetooth PAN network (one per line, or none)",
+                doc = "IP addresses assigned to the Bluetooth PAN network (space-separated, or none)",
                 supported = source::isSupported,
                 watcher = source::watch
             ) { formatIpAddresses(source.basicSnapshot().ipAddresses) }

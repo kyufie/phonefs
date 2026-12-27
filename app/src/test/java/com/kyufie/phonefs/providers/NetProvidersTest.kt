@@ -188,8 +188,8 @@ class NetProvidersTest {
         assertEquals("true\n", vfs.read("/net/vpn"))
         assertEquals("false\n", vfs.read("/net/airplane_mode"))
         assertEquals("wlan0\n", vfs.read("/net/interface"))
-        assertEquals("192.168.1.42\nfe80::1\n", vfs.read("/net/ip"))
-        assertEquals("1.1.1.1\n8.8.8.8\n", vfs.read("/net/dns"))
+        assertEquals("192.168.1.42 fe80::1\n", vfs.read("/net/ip"))
+        assertEquals("1.1.1.1 8.8.8.8\n", vfs.read("/net/dns"))
 
         val values = mutableListOf<String>()
         val started = CountDownLatch(1)
@@ -285,6 +285,72 @@ class NetProvidersTest {
     }
 
     @Test
+    fun `ip watch emits single-line space-separated address snapshots`() {
+        val source = FakeConnectivitySource()
+        source.current = source.current.copy(
+            connected = false,
+            type = "none",
+            interfaceName = null,
+            ipAddresses = emptyList(),
+            dnsServers = emptyList()
+        )
+        val vfs = VirtualFileSystem(listOf(ConnectivityProvider(source)))
+
+        val ipValues = CopyOnWriteArrayList<String>()
+        val started = CountDownLatch(1)
+        var cancel: (() -> Unit)? = null
+        val future = CompletableFuture.supplyAsync {
+            vfs.watch(
+                "/net/ip",
+                onValue = { ipValues.add(it) },
+                registerCancel = {
+                    cancel = it
+                    started.countDown()
+                }
+            )
+        }
+        assertTrue(started.await(2, TimeUnit.SECONDS))
+        Thread.sleep(50)
+
+        val tracker = ConnectivityCallbackTracker<String>()
+        source.notifyConnectivityUpdate(tracker.onAvailable("net-cell"))
+        source.notifyConnectivityUpdate(
+            tracker.onLinkPropertiesChanged(
+                "net-cell",
+                ConnectivityLinkInfo(
+                    interfaceName = "rmnet0",
+                    ipAddresses = listOf("2404:c0:701f:c4f4:ec3a:afff:feb6:e6f9"),
+                    dnsServers = emptyList()
+                )
+            )
+        )
+        source.notifyConnectivityUpdate(
+            tracker.onLinkPropertiesChanged(
+                "net-cell",
+                ConnectivityLinkInfo(
+                    interfaceName = "rmnet0",
+                    ipAddresses = listOf("10.45.176.218", "2404:c0:701f:c4f4:ec3a:afff:feb6:e6f9"),
+                    dnsServers = emptyList()
+                )
+            )
+        )
+        tracker.onLost("net-cell")?.let(source::notifyConnectivityUpdate)
+
+        Thread.sleep(50)
+        cancel?.invoke()
+
+        assertEquals(WatchStopReason.CANCELLED, future.get(2, TimeUnit.SECONDS))
+        assertEquals(
+            listOf(
+                "2404:c0:701f:c4f4:ec3a:afff:feb6:e6f9\n",
+                "10.45.176.218 2404:c0:701f:c4f4:ec3a:afff:feb6:e6f9\n",
+                "none\n"
+            ),
+            ipValues
+        )
+    }
+
+    @Test
     fun `netNode captures initial value before registering watcher`() {
         var value = "first\n"
         var listener: (() -> Unit)? = null
@@ -322,7 +388,7 @@ class NetProvidersTest {
         assertEquals("866\n", deniedVfs.read("/net/wifi/link_speed"))
         assertEquals("5180\n", deniedVfs.read("/net/wifi/frequency"))
         assertEquals("wpa3\n", deniedVfs.read("/net/wifi/security"))
-        assertEquals("192.168.1.42\nfe80::1\n", deniedVfs.read("/net/wifi/ip"))
+        assertEquals("192.168.1.42 fe80::1\n", deniedVfs.read("/net/wifi/ip"))
         assertThrows(VfsException.PermissionDeniedException::class.java) {
             deniedVfs.read("/net/wifi/ssid")
         }

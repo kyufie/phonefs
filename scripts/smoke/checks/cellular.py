@@ -67,7 +67,7 @@ def run(ctx: SmokeContext) -> None:
         cellular_present = raw_present == "true"
 
         if cellular_present:
-            ctx.assert_ip_lines(ctx.read_node("/net/cellular/ip"), context="/net/cellular/ip")
+            ctx.assert_ip_list(ctx.read_node("/net/cellular/ip"), context="/net/cellular/ip")
         else:
             ctx.assert_node_unsupported("/net/cellular/ip")
 

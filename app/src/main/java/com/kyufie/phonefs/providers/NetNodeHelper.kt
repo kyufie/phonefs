@@ -10,10 +10,10 @@ import com.kyufie.phonefs.vfs.VfsOperation
 import com.kyufie.phonefs.vfs.VfsPermission
 
 /**
- * Formats a list of IP addresses as one per line, or `"none\n"` when empty.
+ * Formats a list of IP or DNS addresses as a single space-separated line, or `"none\n"` when empty.
  */
 internal fun formatIpAddresses(ips: List<String>): String {
-    return if (ips.isEmpty()) "none\n" else ips.joinToString("\n", postfix = "\n")
+    return if (ips.isEmpty()) "none\n" else ips.joinToString(" ", postfix = "\n")
 }
 
 /**

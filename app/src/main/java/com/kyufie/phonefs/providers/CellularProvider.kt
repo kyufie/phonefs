@@ -383,7 +383,7 @@ class CellularProvider(
         registry.registerFile(
             "/net/cellular/ip",
             netNode(
-                doc = "IP addresses assigned to the cellular network (one per line, or none)",
+                doc = "IP addresses assigned to the cellular network (space-separated, or none)",
                 supported = source::isSupported,
                 watcher = { onChanged -> source.watch(null, onChanged) }
             ) { formatIpAddresses(source.snapshot(null).ipAddresses) }

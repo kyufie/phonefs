@@ -468,16 +468,18 @@ class SmokeContext:
             self.fail(f"{prefix}expected one of {sorted(allowed_set)}, got {value!r}")
         return value
 
-    def assert_ip_lines(self, value: str, context: str = "") -> list[str]:
+    def assert_ip_list(self, value: str, context: str = "") -> list[str]:
         if value == "none":
             return []
-        lines = [line.strip() for line in value.splitlines() if line.strip()]
-        if not lines:
+        if "\n" in value or "\r" in value:
+            self.fail(f"{context or 'ip list'}: expected single-line space-separated list, got {value!r}")
+        addrs = [part for part in value.split(" ") if part]
+        if not addrs:
             self.fail(f"{context or 'ip list'}: unexpected empty output")
-        for line in lines:
-            if "." not in line and ":" not in line:
-                self.fail(f"{context or 'ip'}: invalid address {line!r}")
-        return lines
+        for addr in addrs:
+            if "." not in addr and ":" not in addr:
+                self.fail(f"{context or 'ip'}: invalid address {addr!r}")
+        return addrs
 
     def assert_read_unsupported(self, path: str) -> None:
         out = self.exec(f"cat {quote_vfs_arg(path)}")

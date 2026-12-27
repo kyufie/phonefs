@@ -273,7 +273,7 @@ class WifiProvider(
         registry.registerFile(
             "/net/wifi/ip",
             netNode(
-                doc = "IP addresses assigned to the Wi-Fi network (one per line, or none)",
+                doc = "IP addresses assigned to the Wi-Fi network (space-separated, or none)",
                 supported = source::isSupported,
                 watcher = source::watch
             ) { formatIpAddresses(source.snapshot().ipAddresses) }
