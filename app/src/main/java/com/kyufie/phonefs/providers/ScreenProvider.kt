@@ -259,7 +259,7 @@ class ScreenProvider(
         registry.registerFile(
             "/screen/brightness",
             writableWatchedNode(
-                doc = "Screen brightness level ($MIN_BRIGHTNESS-$MAX_BRIGHTNESS)",
+                doc = "Screen brightness level ($MIN_BRIGHTNESS-$MAX_BRIGHTNESS). 1 for lowest active brightness, 0 means off and may be ignored",
                 reader = { "${source.getBrightness()}\n" },
                 validator = ValueParsers.integer("brightness", MIN_BRIGHTNESS..MAX_BRIGHTNESS),
                 writer = source::setBrightness,
