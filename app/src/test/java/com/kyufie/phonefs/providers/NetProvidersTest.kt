@@ -318,17 +318,24 @@ class NetProvidersTest {
         assertEquals(setOf("present", "default", "0", "1", "README"), deniedVfs.list("/net/cellular/sim").map { it.name }.toSet())
         assertEquals("true\n", deniedVfs.read("/net/cellular/sim/present"))
         assertEquals("T-Mobile\n", deniedVfs.read("/net/cellular/sim/default/carrier"))
+        assertEquals("connected\n", deniedVfs.read("/net/cellular/sim/default/data_state"))
+        assertEquals("4\n", deniedVfs.read("/net/cellular/sim/default/signal_level"))
+        assertEquals("false\n", deniedVfs.read("/net/cellular/sim/default/roaming"))
+        assertEquals("ready\n", deniedVfs.read("/net/cellular/sim/default/sim_state"))
         assertThrows(VfsException.NotFoundException::class.java) {
             deniedVfs.read("/net/cellular/sim/0/ip")
         }
-        assertEquals("AT&T\n", deniedVfs.read("/net/cellular/sim/1/carrier"))
-        assertEquals("true\n", deniedVfs.read("/net/cellular/sim/1/roaming"))
-        assertEquals("2\n", deniedVfs.read("/net/cellular/sim/1/signal_level"))
-        assertThrows(VfsException.PermissionDeniedException::class.java) {
-            deniedVfs.read("/net/cellular/sim/default/network_type")
+        assertEquals("ready\n", deniedVfs.read("/net/cellular/sim/1/sim_state"))
+        for (node in listOf("carrier", "data_state", "signal_level", "roaming", "network_type", "data_enabled", "call_state")) {
+            assertThrows(VfsException.PermissionDeniedException::class.java) {
+                deniedVfs.read("/net/cellular/sim/1/$node")
+            }
         }
         assertThrows(VfsException.PermissionDeniedException::class.java) {
-            deniedVfs.read("/net/cellular/sim/1/call_state")
+            deniedVfs.read("/net/cellular/sim/0/carrier")
+        }
+        assertThrows(VfsException.PermissionDeniedException::class.java) {
+            deniedVfs.read("/net/cellular/sim/default/network_type")
         }
 
         val grantedVfs = VirtualFileSystem(
@@ -337,6 +344,10 @@ class NetProvidersTest {
         )
         assertEquals("nr\n", grantedVfs.read("/net/cellular/sim/default/network_type"))
         assertEquals("true\n", grantedVfs.read("/net/cellular/sim/default/data_enabled"))
+        assertEquals("AT&T\n", grantedVfs.read("/net/cellular/sim/1/carrier"))
+        assertEquals("disconnected\n", grantedVfs.read("/net/cellular/sim/1/data_state"))
+        assertEquals("2\n", grantedVfs.read("/net/cellular/sim/1/signal_level"))
+        assertEquals("true\n", grantedVfs.read("/net/cellular/sim/1/roaming"))
         assertEquals("lte\n", grantedVfs.read("/net/cellular/sim/1/network_type"))
         assertEquals("ringing\n", grantedVfs.read("/net/cellular/sim/1/call_state"))
 

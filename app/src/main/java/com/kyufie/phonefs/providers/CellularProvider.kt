@@ -418,13 +418,16 @@ class CellularProvider(
     ) {
         registry.registerDirectory(basePath)
         val phoneStatePerm = setOf(VfsPermissions.READ_PHONE_STATE)
+        val slotPhoneStatePerm = if (slotIndex != null) phoneStatePerm else emptySet()
+        val slotPermNote = if (slotIndex != null) ". Requires phone state permission" else ""
         val watchSlot: (() -> Unit) -> () -> Unit = { onChanged -> source.watch(slotIndex, onChanged) }
 
         registry.registerFile(
             "$basePath/carrier",
             netNode(
-                doc = "Registered cellular carrier name (or none)",
+                doc = "Registered cellular carrier name (or none)$slotPermNote",
                 supported = source::isSupported,
+                permissions = slotPhoneStatePerm,
                 watcher = watchSlot
             ) { "${source.snapshot(slotIndex).carrier ?: "none"}\n" }
         )
@@ -452,8 +455,9 @@ class CellularProvider(
         registry.registerFile(
             "$basePath/data_state",
             netNode(
-                doc = "Cellular data connection state (connected, connecting, disconnected, suspended, disconnecting, unknown)",
+                doc = "Cellular data connection state (connected, connecting, disconnected, suspended, disconnecting, unknown)$slotPermNote",
                 supported = source::isSupported,
+                permissions = slotPhoneStatePerm,
                 watcher = watchSlot
             ) { "${source.snapshot(slotIndex).dataState}\n" }
         )
@@ -461,8 +465,9 @@ class CellularProvider(
         registry.registerFile(
             "$basePath/signal_level",
             netNode(
-                doc = "Cellular signal strength level (0-4, or none)",
+                doc = "Cellular signal strength level (0-4, or none)$slotPermNote",
                 supported = source::isSupported,
+                permissions = slotPhoneStatePerm,
                 watcher = watchSlot
             ) { "${source.snapshot(slotIndex).signalLevel?.toString() ?: "none"}\n" }
         )
@@ -470,8 +475,9 @@ class CellularProvider(
         registry.registerFile(
             "$basePath/roaming",
             netNode(
-                doc = "Whether the device is roaming on a cellular network (true/false)",
+                doc = "Whether the device is roaming on a cellular network (true/false)$slotPermNote",
                 supported = source::isSupported,
+                permissions = slotPhoneStatePerm,
                 watcher = watchSlot
             ) { "${source.snapshot(slotIndex).roaming}\n" }
         )
