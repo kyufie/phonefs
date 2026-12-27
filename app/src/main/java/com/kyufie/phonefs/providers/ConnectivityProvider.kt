@@ -8,10 +8,49 @@ import android.net.ConnectivityManager
 import android.net.LinkProperties
 import android.net.Network
 import android.net.NetworkCapabilities
+import android.os.Build
 import android.provider.Settings
 import androidx.core.content.ContextCompat
+import com.kyufie.phonefs.vfs.FileNode
 import com.kyufie.phonefs.vfs.VfsDriver
+import com.kyufie.phonefs.vfs.VfsOperation
 import com.kyufie.phonefs.vfs.VfsRegistry
+
+data class ConnectivityCapabilitiesInfo(
+    val validated: Boolean,
+    val type: String,
+    val metered: Boolean,
+    val vpn: Boolean
+)
+
+data class ConnectivityLinkInfo(
+    val interfaceName: String?,
+    val ipAddresses: List<String>,
+    val dnsServers: List<String>
+)
+
+data class ConnectivityUpdate(
+    val connected: Boolean,
+    val capabilities: ConnectivityCapabilitiesInfo?,
+    val link: ConnectivityLinkInfo?
+) {
+    companion object {
+        val DISCONNECTED = ConnectivityUpdate(
+            connected = false,
+            capabilities = ConnectivityCapabilitiesInfo(
+                validated = false,
+                type = "none",
+                metered = false,
+                vpn = false
+            ),
+            link = ConnectivityLinkInfo(
+                interfaceName = null,
+                ipAddresses = emptyList(),
+                dnsServers = emptyList()
+            )
+        )
+    }
+}
 
 data class ConnectivitySnapshot(
     val connected: Boolean,
@@ -22,11 +61,89 @@ data class ConnectivitySnapshot(
     val interfaceName: String?,
     val ipAddresses: List<String>,
     val dnsServers: List<String>
-)
+) {
+    fun toUpdate(): ConnectivityUpdate = ConnectivityUpdate(
+        connected = connected,
+        capabilities = ConnectivityCapabilitiesInfo(
+            validated = validated,
+            type = type,
+            metered = metered,
+            vpn = vpn
+        ),
+        link = ConnectivityLinkInfo(
+            interfaceName = interfaceName,
+            ipAddresses = ipAddresses,
+            dnsServers = dnsServers
+        )
+    )
+}
+
+/**
+ * Tracks default network state directly from [ConnectivityManager.NetworkCallback] payloads
+ * without calling synchronous `ConnectivityManager` getters inside callbacks.
+ */
+internal class ConnectivityCallbackTracker<N> {
+    private var activeNetwork: N? = null
+    private var capsInfo: ConnectivityCapabilitiesInfo? = null
+    private var linkInfo: ConnectivityLinkInfo? = null
+
+    @Synchronized
+    fun onAvailable(network: N): ConnectivityUpdate {
+        if (network != activeNetwork) {
+            activeNetwork = network
+            capsInfo = null
+            linkInfo = null
+        }
+        return ConnectivityUpdate(
+            connected = true,
+            capabilities = capsInfo,
+            link = linkInfo
+        )
+    }
+
+    @Synchronized
+    fun onCapabilitiesChanged(network: N, caps: ConnectivityCapabilitiesInfo): ConnectivityUpdate {
+        if (network != activeNetwork) {
+            activeNetwork = network
+            linkInfo = null
+        }
+        capsInfo = caps
+        return ConnectivityUpdate(
+            connected = true,
+            capabilities = capsInfo,
+            link = linkInfo
+        )
+    }
+
+    @Synchronized
+    fun onLinkPropertiesChanged(network: N, link: ConnectivityLinkInfo): ConnectivityUpdate {
+        if (network != activeNetwork) {
+            activeNetwork = network
+            capsInfo = null
+        }
+        linkInfo = link
+        return ConnectivityUpdate(
+            connected = true,
+            capabilities = capsInfo,
+            link = linkInfo
+        )
+    }
+
+    @Synchronized
+    fun onLost(network: N): ConnectivityUpdate? {
+        if (activeNetwork != null && network != activeNetwork) {
+            return null
+        }
+        activeNetwork = null
+        capsInfo = null
+        linkInfo = null
+        return ConnectivityUpdate.DISCONNECTED
+    }
+}
 
 interface ConnectivitySource {
     fun snapshot(): ConnectivitySnapshot
-    fun watchConnectivity(onChanged: () -> Unit): () -> Unit
+    fun watchConnectivity(onUpdate: (ConnectivityUpdate) -> Unit): () -> Unit
     fun isAirplaneMode(): Boolean
     fun watchAirplaneMode(onChanged: () -> Unit): () -> Unit
 }
@@ -50,34 +167,45 @@ class AndroidConnectivitySource(private val context: Context) : ConnectivitySour
                 dnsServers = emptyList()
             )
         val caps = connectivityManager.getNetworkCapabilities(network)
-        val linkProps = connectivityManager.getLinkProperties(network)
-        val validated = caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true
-        val vpn = caps?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true
-        val type = resolveTransportType(caps)
-        val metered = connectivityManager.isActiveNetworkMetered
-        val ips = linkProps?.linkAddresses?.mapNotNull { it.address?.hostAddress } ?: emptyList()
-        val dns = linkProps?.dnsServers?.mapNotNull { it.hostAddress } ?: emptyList()
+        val capsInfo = capabilitiesInfo(caps)
+        val link = linkInfo(connectivityManager.getLinkProperties(network))
 
         return ConnectivitySnapshot(
             connected = caps != null,
-            validated = validated,
-            type = type,
-            metered = metered,
-            vpn = vpn,
-            interfaceName = linkProps?.interfaceName?.takeIf { it.isNotBlank() },
-            ipAddresses = ips,
-            dnsServers = dns
+            validated = capsInfo.validated,
+            type = capsInfo.type,
+            metered = capsInfo.metered,
+            vpn = capsInfo.vpn,
+            interfaceName = link.interfaceName,
+            ipAddresses = link.ipAddresses,
+            dnsServers = link.dnsServers
         )
     }
 
-    override fun watchConnectivity(onChanged: () -> Unit): () -> Unit {
+    override fun watchConnectivity(onUpdate: (ConnectivityUpdate) -> Unit): () -> Unit {
+        val tracker = ConnectivityCallbackTracker<Network>()
         val callback = object : ConnectivityManager.NetworkCallback() {
-            override fun onAvailable(network: Network) = onChanged()
-            override fun onLost(network: Network) = onChanged()
-            override fun onCapabilitiesChanged(network: Network, networkCapabilities: NetworkCapabilities) =
-                onChanged()
-            override fun onLinkPropertiesChanged(network: Network, linkProperties: LinkProperties) =
-                onChanged()
+            override fun onAvailable(network: Network) {
+                onUpdate(tracker.onAvailable(network))
+            }
+
+            override fun onLost(network: Network) {
+                tracker.onLost(network)?.let(onUpdate)
+            }
+
+            override fun onCapabilitiesChanged(
+                network: Network,
+                networkCapabilities: NetworkCapabilities
+            ) {
+                onUpdate(tracker.onCapabilitiesChanged(network, capabilitiesInfo(networkCapabilities)))
+            }
+
+            override fun onLinkPropertiesChanged(
+                network: Network,
+                linkProperties: LinkProperties
+            ) {
+                onUpdate(tracker.onLinkPropertiesChanged(network, linkInfo(linkProperties)))
+            }
         }
         connectivityManager.registerDefaultNetworkCallback(callback)
         return {
@@ -112,6 +240,34 @@ class AndroidConnectivitySource(private val context: Context) : ConnectivitySour
         return { context.unregisterReceiver(receiver) }
     }
 
+    private fun capabilitiesInfo(caps: NetworkCapabilities?): ConnectivityCapabilitiesInfo {
+        if (caps == null) {
+            return ConnectivityCapabilitiesInfo(
+                validated = false,
+                type = "none",
+                metered = false,
+                vpn = false
+            )
+        }
+        val notMetered = caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED) ||
+            (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
+                caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_TEMPORARILY_NOT_METERED))
+        return ConnectivityCapabilitiesInfo(
+            validated = caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED),
+            type = resolveTransportType(caps),
+            metered = !notMetered,
+            vpn = caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)
+        )
+    }
+
+    private fun linkInfo(linkProps: LinkProperties?): ConnectivityLinkInfo {
+        return ConnectivityLinkInfo(
+            interfaceName = linkProps?.interfaceName?.takeIf { it.isNotBlank() },
+            ipAddresses = linkProps?.linkAddresses?.mapNotNull { it.address?.hostAddress } ?: emptyList(),
+            dnsServers = linkProps?.dnsServers?.mapNotNull { it.hostAddress } ?: emptyList()
+        )
+    }
+
     private fun resolveTransportType(caps: NetworkCapabilities?): String {
         if (caps == null) return "none"
         return when {
@@ -139,42 +295,37 @@ class ConnectivityProvider(
 
         registry.registerFile(
             "/net/connected",
-            netNode(
-                doc = "Whether a default data network is connected (true/false)",
-                watcher = source::watchConnectivity
-            ) { "${source.snapshot().connected}\n" }
+            connectivityNode(
+                doc = "Whether a default data network is connected (true/false)"
+            ) { "${it.connected}\n" }
         )
 
         registry.registerFile(
             "/net/validated",
-            netNode(
-                doc = "Whether the active network has verified internet access (true/false)",
-                watcher = source::watchConnectivity
-            ) { "${source.snapshot().validated}\n" }
+            connectivityNode(
+                doc = "Whether the active network has verified internet access (true/false)"
+            ) { update -> update.capabilities?.let { "${it.validated}\n" } }
         )
 
         registry.registerFile(
             "/net/type",
-            netNode(
-                doc = "Active default network transport type (wifi, cellular, ethernet, bluetooth, vpn, none, unknown)",
-                watcher = source::watchConnectivity
-            ) { "${source.snapshot().type}\n" }
+            connectivityNode(
+                doc = "Active default network transport type (wifi, cellular, ethernet, bluetooth, vpn, none, unknown)"
+            ) { update -> update.capabilities?.let { "${it.type}\n" } }
         )
 
         registry.registerFile(
             "/net/metered",
-            netNode(
-                doc = "Whether the active network is metered (true/false)",
-                watcher = source::watchConnectivity
-            ) { "${source.snapshot().metered}\n" }
+            connectivityNode(
+                doc = "Whether the active network is metered (true/false)"
+            ) { update -> update.capabilities?.let { "${it.metered}\n" } }
         )
 
         registry.registerFile(
             "/net/vpn",
-            netNode(
-                doc = "Whether a VPN transport is currently active (true/false)",
-                watcher = source::watchConnectivity
-            ) { "${source.snapshot().vpn}\n" }
+            connectivityNode(
+                doc = "Whether a VPN transport is currently active (true/false)"
+            ) { update -> update.capabilities?.let { "${it.vpn}\n" } }
         )
 
         registry.registerFile(
@@ -187,29 +338,60 @@ class ConnectivityProvider(
 
         registry.registerFile(
             "/net/interface",
-            netNode(
-                doc = "Active default network interface name (or none)",
-                watcher = source::watchConnectivity
-            ) { "${source.snapshot().interfaceName ?: "none"}\n" }
+            connectivityNode(
+                doc = "Active default network interface name (or none)"
+            ) { update -> update.link?.let { "${it.interfaceName ?: "none"}\n" } }
         )
 
         registry.registerFile(
             "/net/ip",
-            netNode(
-                doc = "IP addresses assigned to the active default network (one per line, or none)",
-                watcher = source::watchConnectivity
-            ) { formatIpAddresses(source.snapshot().ipAddresses) }
+            connectivityNode(
+                doc = "IP addresses assigned to the active default network (one per line, or none)"
+            ) { update -> update.link?.let { formatIpAddresses(it.ipAddresses) } }
         )
 
         registry.registerFile(
             "/net/dns",
-            netNode(
-                doc = "DNS server addresses for the active default network (one per line, or none)",
-                watcher = source::watchConnectivity
-            ) {
-                val dns = source.snapshot().dnsServers
-                if (dns.isEmpty()) "none\n" else dns.joinToString("\n", postfix = "\n")
+            connectivityNode(
+                doc = "DNS server addresses for the active default network (one per line, or none)"
+            ) { update ->
+                update.link?.let {
+                    if (it.dnsServers.isEmpty()) "none\n" else it.dnsServers.joinToString("\n", postfix = "\n")
+                }
             }
         )
+    }
+
+    private fun connectivityNode(
+        doc: String,
+        fromUpdate: (ConnectivityUpdate) -> String?
+    ): FileNode = object : FileNode {
+        override val doc: String = doc
+
+        override val capabilities: Set<VfsOperation> = setOf(VfsOperation.READ, VfsOperation.WATCH)
+
+        override fun read(): String =
+            checkNotNull(fromUpdate(source.snapshot().toUpdate()))
+
+        override fun subscribe(emit: (String) -> Unit): () -> Unit {
+            val stateLock = Any()
+            return synchronized(stateLock) {
+                var lastEmitted = read()
+                source.watchConnectivity { update ->
+                    val toEmit = synchronized(stateLock) {
+                        val current = fromUpdate(update) ?: return@synchronized null
+                        if (current != lastEmitted) {
+                            lastEmitted = current
+                            current
+                        } else {
+                            null
+                        }
+                    }
+                    if (toEmit != null) {
+                        emit(toEmit)
+                    }
+                }
+            }
+        }
     }
 }

@@ -29,14 +29,14 @@ class NetProvidersTest {
             dnsServers = listOf("1.1.1.1", "8.8.8.8")
         )
         var airplaneMode = false
-        private val connListeners = CopyOnWriteArrayList<() -> Unit>()
+        private val connListeners = CopyOnWriteArrayList<(ConnectivityUpdate) -> Unit>()
         private val airplaneListeners = CopyOnWriteArrayList<() -> Unit>()
 
         override fun snapshot(): ConnectivitySnapshot = current
 
-        override fun watchConnectivity(onChanged: () -> Unit): () -> Unit {
-            connListeners.add(onChanged)
-            return { connListeners.remove(onChanged) }
+        override fun watchConnectivity(onUpdate: (ConnectivityUpdate) -> Unit): () -> Unit {
+            connListeners.add(onUpdate)
+            return { connListeners.remove(onUpdate) }
         }
 
         override fun isAirplaneMode(): Boolean = airplaneMode
@@ -46,7 +46,15 @@ class NetProvidersTest {
             return { airplaneListeners.remove(onChanged) }
         }
 
-        fun notifyConnectivity() = connListeners.forEach { it() }
+        fun notifyConnectivity() {
+            val update = current.toUpdate()
+            connListeners.forEach { it(update) }
+        }
+
+        fun notifyConnectivityUpdate(update: ConnectivityUpdate) {
+            connListeners.forEach { it(update) }
+        }
+
         fun notifyAirplane() = airplaneListeners.forEach { it() }
     }
 
@@ -200,6 +208,104 @@ class NetProvidersTest {
 
         assertEquals(WatchStopReason.COMPLETED, future.get(2, TimeUnit.SECONDS))
         assertEquals(listOf("cellular\n"), values)
+    }
+
+    @Test
+    fun `connectivity watch tracks callback state directly without stale snapshot reads`() {
+        val source = FakeConnectivitySource()
+        val vfs = VirtualFileSystem(listOf(ConnectivityProvider(source)))
+
+        val connectedValues = CopyOnWriteArrayList<String>()
+        val typeValues = CopyOnWriteArrayList<String>()
+        val connectedStarted = CountDownLatch(1)
+        val typeStarted = CountDownLatch(1)
+        var cancelConnected: (() -> Unit)? = null
+        var cancelType: (() -> Unit)? = null
+
+        val connectedFuture = CompletableFuture.supplyAsync {
+            vfs.watch(
+                "/net/connected",
+                onValue = { connectedValues.add(it) },
+                registerCancel = {
+                    cancelConnected = it
+                    connectedStarted.countDown()
+                }
+            )
+        }
+        val typeFuture = CompletableFuture.supplyAsync {
+            vfs.watch(
+                "/net/type",
+                onValue = { typeValues.add(it) },
+                registerCancel = {
+                    cancelType = it
+                    typeStarted.countDown()
+                }
+            )
+        }
+        assertTrue(connectedStarted.await(2, TimeUnit.SECONDS))
+        assertTrue(typeStarted.await(2, TimeUnit.SECONDS))
+        Thread.sleep(50)
+
+        val tracker = ConnectivityCallbackTracker<String>()
+
+        // Initial callbacks for active network match baseline and produce no spurious emissions.
+        source.notifyConnectivityUpdate(tracker.onAvailable("net-wifi"))
+        source.notifyConnectivityUpdate(
+            tracker.onCapabilitiesChanged(
+                "net-wifi",
+                ConnectivityCapabilitiesInfo(validated = true, type = "wifi", metered = false, vpn = false)
+            )
+        )
+
+        // Switching to a new network clears old capabilities until onCapabilitiesChanged arrives:
+        // /net/connected stays true (no false flicker), /net/type waits instead of emitting "none".
+        source.notifyConnectivityUpdate(tracker.onAvailable("net-cell"))
+        // Stale onLost for previous network must be ignored.
+        tracker.onLost("net-wifi")?.let(source::notifyConnectivityUpdate)
+        source.notifyConnectivityUpdate(
+            tracker.onCapabilitiesChanged(
+                "net-cell",
+                ConnectivityCapabilitiesInfo(validated = true, type = "cellular", metered = true, vpn = false)
+            )
+        )
+
+        // Even if source.snapshot() still reported connected = true, onLost emits false immediately.
+        tracker.onLost("net-cell")?.let(source::notifyConnectivityUpdate)
+        // Reconnecting emits true on onAvailable before capabilities arrive.
+        source.notifyConnectivityUpdate(tracker.onAvailable("net-wifi-2"))
+
+        Thread.sleep(50)
+        cancelConnected?.invoke()
+        cancelType?.invoke()
+
+        assertEquals(WatchStopReason.CANCELLED, connectedFuture.get(2, TimeUnit.SECONDS))
+        assertEquals(WatchStopReason.CANCELLED, typeFuture.get(2, TimeUnit.SECONDS))
+        assertEquals(listOf("false\n", "true\n"), connectedValues)
+        assertEquals(listOf("cellular\n", "none\n"), typeValues)
+    }
+
+    @Test
+    fun `netNode captures initial value before registering watcher`() {
+        var value = "first\n"
+        var listener: (() -> Unit)? = null
+        val node = netNode(
+            doc = "test node",
+            watcher = { onChanged ->
+                // Simulate state changing during watcher registration before callback fires.
+                value = "second\n"
+                listener = onChanged
+                onChanged()
+                val unsub: () -> Unit = { listener = null }
+                unsub
+            },
+            reader = { value }
+        )
+
+        val emitted = mutableListOf<String>()
+        val unsub = node.subscribe { emitted.add(it) }
+        unsub()
+
+        assertEquals(listOf("second\n"), emitted)
     }
 
     @Test

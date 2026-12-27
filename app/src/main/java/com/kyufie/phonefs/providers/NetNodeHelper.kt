@@ -106,12 +106,12 @@ internal fun netNode(
         override fun subscribe(emit: (String) -> Unit): () -> Unit {
             val sub = checkNotNull(watcher)
             val stateLock = Any()
-            var lastEmitted: String? = null
             return synchronized(stateLock) {
-                val unsub = sub {
+                var lastEmitted = reader()
+                sub {
                     val toEmit = synchronized(stateLock) {
                         val current = reader()
-                        if (lastEmitted != null && current != lastEmitted) {
+                        if (current != lastEmitted) {
                             lastEmitted = current
                             current
                         } else {
@@ -122,8 +122,6 @@ internal fun netNode(
                         emit(toEmit)
                     }
                 }
-                lastEmitted = reader()
-                unsub
             }
         }
     }
