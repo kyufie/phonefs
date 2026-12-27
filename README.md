@@ -170,4 +170,4 @@ If you want to build or test the app yourself:
 
 ## Afterword
 
-This app is still very early in development. I haven't done thorough testing against old Android versions yet. Any bug report or feedback is welcome.
+This app is still very early in development. Any bug report or feedback is welcome.
