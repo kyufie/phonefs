@@ -129,10 +129,10 @@ class VibratorProvider(private val source: VibratorSource) : VfsDriver {
     override fun register(registry: VfsRegistry) {
         registry.registerDirectory("/vibrator")
         registry.registerFile(
-            "/vibrator/has_vibrator",
+            "/vibrator/present",
             StaticFileNode(
                 content = "${source.defaultVibrator() != null}\n",
-                doc = "Whether the device has vibrator hardware (true/false)"
+                doc = "Whether vibrator hardware is present (true/false)"
             )
         )
 

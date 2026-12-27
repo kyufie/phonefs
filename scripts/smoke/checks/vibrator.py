@@ -10,13 +10,13 @@ def run(ctx: SmokeContext) -> None:
 
     def inspect_root() -> None:
         nonlocal has_vibrator
-        raw = ctx.read_node("/vibrator/has_vibrator")
-        ctx.assert_bool(raw, "/vibrator/has_vibrator")
+        raw = ctx.read_node("/vibrator/present")
+        ctx.assert_bool(raw, "/vibrator/present")
         has_vibrator = raw == "true"
         entries = ctx.ls("/vibrator")
         ctx.assert_in("default/", entries, "/vibrator")
 
-    ctx.check("vibrator", "root has_vibrator and default slot", inspect_root)
+    ctx.check("vibrator", "root present and default slot", inspect_root)
 
     def inspect_default() -> None:
         if not has_vibrator:

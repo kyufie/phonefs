@@ -10,6 +10,12 @@ VALID_DEV_TYPES = {"classic", "le", "dual", "unknown"}
 
 
 def _check_bluetooth_nodes(ctx: SmokeContext) -> None:
+    raw_present = ctx.read_node("/net/bluetooth/present")
+    ctx.assert_bool(raw_present, context="/net/bluetooth/present")
+    if raw_present == "false":
+        ctx.assert_node_unsupported("/net/bluetooth/enabled")
+        return
+
     ctx.assert_bool(ctx.read_node("/net/bluetooth/enabled"), context="/net/bluetooth/enabled")
     ctx.assert_enum(ctx.read_node("/net/bluetooth/state"), VALID_BT_STATES, context="/net/bluetooth/state")
 

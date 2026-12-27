@@ -20,8 +20,13 @@ EXPECTED_SENSOR_MAX_COUNTS = {
 }
 
 
-def _check_sensor_instance(ctx: SmokeContext, sensor_type: str, instance: str) -> None:
+def _check_sensor_instance(ctx: SmokeContext, sensor_type: str, instance: str, present: bool) -> None:
     base = f"/sensors/{sensor_type}/{instance}"
+    if not present:
+        ctx.assert_node_unsupported(f"{base}/value")
+        ctx.assert_node_unsupported(f"{base}/name")
+        return
+
     raw_value = ctx.read_node(f"{base}/value")
     parts = raw_value.split()
     max_count = EXPECTED_SENSOR_MAX_COUNTS.get(sensor_type, 4)
@@ -44,23 +49,28 @@ def _check_sensor_instance(ctx: SmokeContext, sensor_type: str, instance: str) -
 
 
 def run(ctx: SmokeContext) -> None:
-    discovered: list[tuple[str, list[str]]] = []
+    discovered: list[tuple[str, bool, list[str]]] = []
 
     def discover() -> None:
         sensor_types = [e[:-1] for e in ctx.ls("/sensors") if e.endswith("/")]
         ctx.assert_true(bool(sensor_types), "expected sensor directories under /sensors")
         for sensor_type in sensor_types:
+            raw_present = ctx.read_node(f"/sensors/{sensor_type}/present")
+            ctx.assert_bool(raw_present, f"/sensors/{sensor_type}/present")
+            present = raw_present == "true"
             instances = [e[:-1] for e in ctx.ls(f"/sensors/{sensor_type}") if e.endswith("/")]
             ctx.assert_in("default", instances, f"/sensors/{sensor_type}")
-            discovered.append((sensor_type, instances))
+            if present:
+                ctx.assert_in("0", instances, f"/sensors/{sensor_type}")
+            discovered.append((sensor_type, present, instances))
 
     ctx.check("sensors", "discover sensor tree", discover)
-    for sensor_type, instances in discovered:
+    for sensor_type, present, instances in discovered:
         for instance in instances:
             ctx.check(
                 "sensors",
                 f"{sensor_type}/{instance}",
-                lambda st=sensor_type, inst=instance: _check_sensor_instance(ctx, st, inst),
+                lambda st=sensor_type, inst=instance, p=present: _check_sensor_instance(ctx, st, inst, p),
             )
 
 

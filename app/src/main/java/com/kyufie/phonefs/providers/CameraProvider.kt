@@ -27,6 +27,7 @@ import com.kyufie.phonefs.vfs.ActionArgs
 import com.kyufie.phonefs.vfs.ActionOutput
 import com.kyufie.phonefs.vfs.ArgType
 import com.kyufie.phonefs.vfs.FileNode
+import com.kyufie.phonefs.vfs.StaticFileNode
 import com.kyufie.phonefs.vfs.VfsDriver
 import com.kyufie.phonefs.vfs.VfsOperation
 import com.kyufie.phonefs.vfs.VfsPermissions
@@ -538,30 +539,41 @@ class CameraProvider(private val source: CameraSource) : VfsDriver {
     override fun register(registry: VfsRegistry) {
         registry.registerDirectory("/camera")
         val cameras = source.cameras()
-        val slots = mutableListOf<Pair<String, CameraInfo?>>()
-        val back = cameras.firstOrNull { it.facing == "back" }
-        val front = cameras.firstOrNull { it.facing == "front" }
-        val defaultCamera = back ?: cameras.firstOrNull()
-        slots += "default" to defaultCamera
-        slots += "back" to back
-        slots += "front" to front
-        val external = cameras.firstOrNull { it.facing == "external" }
-        if (external != null) {
-            slots += "external" to external
+        registry.registerFile(
+            "/camera/present",
+            StaticFileNode(
+                content = "${cameras.isNotEmpty()}\n",
+                doc = "Whether any camera hardware is present (true/false)"
+            )
+        )
+
+        val facings = listOf("back", "front", "external")
+        val byFacing = facings.associateWith { facing -> cameras.filter { it.facing == facing } }
+        val defaultCamera = byFacing["back"]?.firstOrNull()
+            ?: byFacing["front"]?.firstOrNull()
+            ?: byFacing["external"]?.firstOrNull()
+            ?: cameras.firstOrNull()
+        registerSlot(registry, "/camera/default", defaultCamera)
+
+        for (facing in facings) {
+            val facingCameras = byFacing[facing].orEmpty()
+            val facingBase = "/camera/$facing"
+            registry.registerDirectory(facingBase)
+            registry.registerFile(
+                "$facingBase/present",
+                StaticFileNode(
+                    content = "${facingCameras.isNotEmpty()}\n",
+                    doc = "Whether a $facing camera is present (true/false)"
+                )
+            )
+            registerSlot(registry, "$facingBase/default", facingCameras.firstOrNull())
+            facingCameras.forEachIndexed { index, camera ->
+                registerSlot(registry, "$facingBase/$index", camera)
+            }
         }
-        for (facing in listOf("back", "front", "external")) {
-            cameras
-                .filter { it.facing == facing }
-                .drop(1)
-                .forEachIndexed { index, camera ->
-                    slots += "${facing}_${index + 1}" to camera
-                }
-        }
-        slots.forEach { (slot, info) -> registerSlot(registry, slot, info) }
     }
 
-    private fun registerSlot(registry: VfsRegistry, slot: String, info: CameraInfo?) {
-        val base = "/camera/$slot"
+    private fun registerSlot(registry: VfsRegistry, base: String, info: CameraInfo?) {
         registry.registerDirectory(base)
         fun protectedStatic(
             content: String,

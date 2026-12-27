@@ -53,11 +53,21 @@ class SensorDriver(
 
     override fun register(registry: VfsRegistry) {
         val manager = sensorManager
+        registry.registerDirectory("/sensors")
         for (spec in specs) {
             val rawList = manager?.getSensorList(spec.type).orEmpty()
+            val typeBase = "/sensors/${spec.dirName}"
+            registry.registerDirectory(typeBase)
+            registry.registerFile(
+                "$typeBase/present",
+                StaticFileNode(
+                    content = "${rawList.isNotEmpty()}\n",
+                    doc = "Whether a ${spec.dirName} sensor is present (true/false)"
+                )
+            )
             if (rawList.isEmpty()) {
                 registry.registerDirectory(
-                    "/sensors/${spec.dirName}/default",
+                    "$typeBase/default",
                     buildSensorDirectory(null, spec)
                 )
                 continue
@@ -72,14 +82,14 @@ class SensorDriver(
 
             ordered.forEachIndexed { index, sensor ->
                 registry.registerDirectory(
-                    "/sensors/${spec.dirName}/$index",
+                    "$typeBase/$index",
                     buildSensorDirectory(sensor, spec)
                 )
             }
 
             val resolvedDefault = defaultSensor ?: ordered.first()
             registry.registerDirectory(
-                "/sensors/${spec.dirName}/default",
+                "$typeBase/default",
                 buildSensorDirectory(resolvedDefault, spec)
             )
         }

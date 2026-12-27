@@ -33,14 +33,14 @@ class VibratorProviderTest {
     }
 
     @Test
-    fun `exposes has_vibrator and default plus numbered slots`() {
+    fun `exposes present and default plus numbered slots`() {
         val default = VibratorInfo("default", hasAmplitudeControl = true)
         val v0 = VibratorInfo("0", hasAmplitudeControl = true)
         val v1 = VibratorInfo("1", hasAmplitudeControl = false)
         val vfs = VirtualFileSystem(listOf(VibratorProvider(FakeVibratorSource(default, listOf(v0, v1)))))
 
-        assertEquals("true\n", vfs.read("/vibrator/has_vibrator"))
-        assertEquals(setOf("has_vibrator", "default", "0", "1", "README"), vfs.list("/vibrator").map { it.name }.toSet())
+        assertEquals("true\n", vfs.read("/vibrator/present"))
+        assertEquals(setOf("present", "default", "0", "1", "README"), vfs.list("/vibrator").map { it.name }.toSet())
         assertEquals("true\n", vfs.read("/vibrator/default/has_amplitude_control"))
         assertEquals("false\n", vfs.read("/vibrator/1/has_amplitude_control"))
         assertEquals(
@@ -107,8 +107,8 @@ class VibratorProviderTest {
     fun `absent vibrator keeps default slot discoverable and unsupported`() {
         val vfs = VirtualFileSystem(listOf(VibratorProvider(FakeVibratorSource(null, emptyList()))))
 
-        assertEquals("false\n", vfs.read("/vibrator/has_vibrator"))
-        assertEquals(setOf("has_vibrator", "default", "README"), vfs.list("/vibrator").map { it.name }.toSet())
+        assertEquals("false\n", vfs.read("/vibrator/present"))
+        assertEquals(setOf("present", "default", "README"), vfs.list("/vibrator").map { it.name }.toSet())
 
         val entries = vfs.list("/vibrator/default").associateBy { it.name }
         assertEquals(setOf(VfsOperation.ACTION), entries.getValue("vibrate").capabilities)

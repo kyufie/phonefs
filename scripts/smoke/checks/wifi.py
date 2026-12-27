@@ -12,6 +12,12 @@ BSSID_RE = re.compile(r"^([0-9a-fA-F]{2}:){5}[0-9a-fA-F]{2}$")
 
 
 def _check_wifi_nodes(ctx: SmokeContext) -> None:
+    raw_present = ctx.read_node("/net/wifi/present")
+    ctx.assert_bool(raw_present, context="/net/wifi/present")
+    if raw_present == "false":
+        ctx.assert_node_unsupported("/net/wifi/enabled")
+        return
+
     ctx.assert_bool(ctx.read_node("/net/wifi/enabled"), context="/net/wifi/enabled")
     ctx.assert_enum(ctx.read_node("/net/wifi/state"), VALID_WIFI_STATES, context="/net/wifi/state")
 

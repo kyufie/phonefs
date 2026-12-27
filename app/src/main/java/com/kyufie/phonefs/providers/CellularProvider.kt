@@ -373,11 +373,41 @@ class CellularProvider(
 
     override fun register(registry: VfsRegistry) {
         registry.registerDirectory("/net/cellular")
-        registerSimDirectory(registry, "/net/cellular/default", slotIndex = null)
+        registry.registerFile(
+            "/net/cellular/present",
+            netNode(
+                doc = "Whether cellular telephony hardware is present (true/false)",
+                watchable = false
+            ) { "${source.isSupported()}\n" }
+        )
+        registry.registerFile(
+            "/net/cellular/ip",
+            netNode(
+                doc = "IP addresses assigned to the cellular network (one per line, or none)",
+                supported = source::isSupported,
+                watcher = { onChanged -> source.watch(null, onChanged) }
+            ) { formatIpAddresses(source.snapshot(null).ipAddresses) }
+        )
 
+        registry.registerDirectory("/net/cellular/sims")
         val slots = source.slotCount()
+        registry.registerFile(
+            "/net/cellular/sims/present",
+            netNode(
+                doc = "Whether at least one SIM card is present (true/false)",
+                watcher = { onChanged -> source.watch(null, onChanged) }
+            ) {
+                val hasSim = source.isSupported() && (0 until slots).any { slot ->
+                    val state = source.snapshot(slot).simState
+                    state != "absent" && state != "unknown"
+                }
+                "$hasSim\n"
+            }
+        )
+        registerSimDirectory(registry, "/net/cellular/sims/default", slotIndex = null)
+
         for (slot in 0 until slots) {
-            registerSimDirectory(registry, "/net/cellular/sim$slot", slotIndex = slot)
+            registerSimDirectory(registry, "/net/cellular/sims/$slot", slotIndex = slot)
         }
     }
 
@@ -464,16 +494,5 @@ class CellularProvider(
                 watcher = watchSlot
             ) { "${source.snapshot(slotIndex).callState}\n" }
         )
-
-        if (slotIndex == null) {
-            registry.registerFile(
-                "$basePath/ip",
-                netNode(
-                    doc = "IP addresses assigned to the cellular network (one per line, or none)",
-                    supported = source::isSupported,
-                    watcher = watchSlot
-                ) { formatIpAddresses(source.snapshot(slotIndex).ipAddresses) }
-            )
-        }
     }
 }

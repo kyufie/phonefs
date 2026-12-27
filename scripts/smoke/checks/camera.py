@@ -5,56 +5,76 @@ from __future__ import annotations
 from smoke.core import ProviderSuite, SmokeContext
 
 
+def _inspect_slot(ctx: SmokeContext, camera_base: str, expected_present: bool) -> None:
+    if not expected_present:
+        ctx.assert_node_unsupported(f"{camera_base}/id")
+        ctx.assert_node_unsupported(f"{camera_base}/facing")
+        return
+
+    facing = ctx.read_node(f"{camera_base}/facing")
+    ctx.assert_enum(facing, ("back", "front", "external"), f"{camera_base}/facing")
+    ctx.assert_eq(ctx.read_node(f"{camera_base}/available"), "true", f"{camera_base}/available")
+    entries = ctx.ls(camera_base)
+    known_formats = ("jpeg", "png", "heic", "jpeg_r", "heic_ultrahdr", "dng")
+    formats = ctx.read_node(f"{camera_base}/formats").splitlines()
+    ctx.assert_true(bool(formats), f"{camera_base}/formats is non-empty")
+    for fmt in formats:
+        ctx.assert_enum(fmt, known_formats, f"{camera_base}/formats")
+        resolutions = ctx.read_node(f"{camera_base}/resolutions_{fmt}").splitlines()
+        ctx.assert_true(bool(resolutions), f"{camera_base}/resolutions_{fmt} is non-empty")
+        for size in resolutions:
+            ctx.assert_regex(size, r"^\d+x\d+$", f"{camera_base}/resolutions_{fmt}")
+    for fmt in known_formats:
+        ctx.assert_true(f"resolutions_{fmt}" in entries, f"{camera_base}/resolutions_{fmt} is listed")
+        ctx.assert_true(f"capture_{fmt}" in entries, f"{camera_base}/capture_{fmt} is listed")
+        if fmt not in formats:
+            ctx.assert_node_unsupported(f"{camera_base}/resolutions_{fmt}")
+    try:
+        torch_available = ctx.read_node(f"{camera_base}/flash/available")
+    except Exception as exc:
+        if "Node is not supported" in str(exc):
+            return
+        raise
+    ctx.assert_bool(torch_available, f"{camera_base}/flash/available")
+    if torch_available == "true":
+        ctx.assert_bool(ctx.read_node(f"{camera_base}/flash/enabled"), f"{camera_base}/flash/enabled")
+
+
 def run(ctx: SmokeContext) -> None:
-    slots: list[str] = []
+    any_present = False
+    facing_slots: dict[str, tuple[bool, list[str]]] = {}
 
     def discover() -> None:
-        nonlocal slots
-        slots = [entry[:-1] for entry in ctx.ls("/camera") if entry.endswith("/")]
-        for slot in ("default", "back", "front"):
-            ctx.assert_in(slot, slots, "/camera")
+        nonlocal any_present
+        raw_any = ctx.read_node("/camera/present")
+        ctx.assert_bool(raw_any, "/camera/present")
+        any_present = raw_any == "true"
 
-    ctx.check("camera", "discover stable camera slots", discover)
+        entries = [entry[:-1] for entry in ctx.ls("/camera") if entry.endswith("/")]
+        for entry in ("default", "back", "front", "external"):
+            ctx.assert_in(entry, entries, "/camera")
 
-    for slot in slots:
-        base = f"/camera/{slot}"
+        for facing in ("back", "front", "external"):
+            raw_present = ctx.read_node(f"/camera/{facing}/present")
+            ctx.assert_bool(raw_present, f"/camera/{facing}/present")
+            facing_present = raw_present == "true"
+            slots = [e[:-1] for e in ctx.ls(f"/camera/{facing}") if e.endswith("/")]
+            ctx.assert_in("default", slots, f"/camera/{facing}")
+            if facing_present:
+                ctx.assert_in("0", slots, f"/camera/{facing}")
+            facing_slots[facing] = (facing_present, slots)
 
-        def inspect(camera_slot: str = slot, camera_base: str = base) -> None:
-            try:
-                facing = ctx.read_node(f"{camera_base}/facing")
-            except Exception as exc:
-                if "Node is not supported" in str(exc):
-                    ctx.assert_node_unsupported(f"{camera_base}/id")
-                    return
-                raise
-            ctx.assert_enum(facing, ("back", "front", "external"), f"{camera_base}/facing")
-            ctx.assert_eq(ctx.read_node(f"{camera_base}/available"), "true", f"{camera_base}/available")
-            entries = ctx.ls(camera_base)
-            known_formats = ("jpeg", "png", "heic", "jpeg_r", "heic_ultrahdr", "dng")
-            formats = ctx.read_node(f"{camera_base}/formats").splitlines()
-            ctx.assert_true(bool(formats), f"{camera_base}/formats is non-empty")
-            for fmt in formats:
-                ctx.assert_enum(fmt, known_formats, f"{camera_base}/formats")
-                resolutions = ctx.read_node(f"{camera_base}/resolutions_{fmt}").splitlines()
-                ctx.assert_true(bool(resolutions), f"{camera_base}/resolutions_{fmt} is non-empty")
-                for size in resolutions:
-                    ctx.assert_regex(size, r"^\d+x\d+$", f"{camera_base}/resolutions_{fmt}")
-            for fmt in known_formats:
-                ctx.assert_true(f"resolutions_{fmt}" in entries, f"{camera_base}/resolutions_{fmt} is listed")
-                ctx.assert_true(f"capture_{fmt}" in entries, f"{camera_base}/capture_{fmt} is listed")
-                if fmt not in formats:
-                    ctx.assert_node_unsupported(f"{camera_base}/resolutions_{fmt}")
-            try:
-                torch_available = ctx.read_node(f"{camera_base}/flash/available")
-            except Exception as exc:
-                if "Node is not supported" in str(exc):
-                    return
-                raise
-            ctx.assert_bool(torch_available, f"{camera_base}/flash/available")
-            if torch_available == "true":
-                ctx.assert_bool(ctx.read_node(f"{camera_base}/flash/enabled"), f"{camera_base}/flash/enabled")
+    ctx.check("camera", "discover camera tree and present flags", discover)
+    ctx.check("camera", "default slot metadata and flash", lambda: _inspect_slot(ctx, "/camera/default", any_present))
 
-        ctx.check("camera", f"slot {slot} metadata and flash", inspect)
+    for facing, (facing_present, slots) in facing_slots.items():
+        for slot in slots:
+            base = f"/camera/{facing}/{slot}"
+            ctx.check(
+                "camera",
+                f"{facing}/{slot} metadata and flash",
+                lambda b=base, p=facing_present: _inspect_slot(ctx, b, p),
+            )
 
 
 SUITE = ProviderSuite(name="camera", description="CameraProvider (/camera/*)", run=run)

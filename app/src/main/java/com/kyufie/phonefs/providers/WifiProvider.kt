@@ -189,6 +189,14 @@ class WifiProvider(
         val locationPerm = setOf(VfsPermissions.ACCESS_FINE_LOCATION)
 
         registry.registerFile(
+            "/net/wifi/present",
+            netNode(
+                doc = "Whether Wi-Fi hardware is present (true/false)",
+                watchable = false
+            ) { "${source.isSupported()}\n" }
+        )
+
+        registry.registerFile(
             "/net/wifi/enabled",
             netNode(
                 doc = "Whether the Wi-Fi radio is enabled (true/false)",

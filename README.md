@@ -18,17 +18,18 @@ Once you open the app and start the server, your phone exposes its battery, sens
 │   │   └── grab                # Intercept button instead of passing to Android
 │   └── volume_down/ ...
 ├── camera/
+│   ├── present                 # Whether any camera hardware is present
 │   ├── default/
 │   │   ├── capture_<format>    # Take a photo
 │   │   ├── resolutions_<format> # Supported dimensions
 │   │   └── flash/
 │   │       ├── enabled         # Toggle torch (true/false)
 │   │       └── strength        # Torch brightness level
-│   └── back/, front/ ...
+│   └── back/, front/, external/ ...
 ├── sensors/
-│   ├── accelerometer/default/value
-│   ├── light/default/value
-│   ├── proximity/default/value
+│   ├── accelerometer/{present, default/, 0/, ...}
+│   ├── light/{present, default/, 0/, ...}
+│   ├── proximity/{present, default/, 0/, ...}
 │   └── ...
 ├── notification/
 │   ├── ...

@@ -33,8 +33,12 @@ VALID_SIM_STATES = {
 VALID_CALL_STATES = {"idle", "ringing", "offhook", "unknown"}
 
 
-def _check_slot(ctx: SmokeContext, slot: str) -> None:
-    base = f"/net/cellular/{slot}"
+def _check_slot(ctx: SmokeContext, slot: str, cellular_present: bool) -> None:
+    base = f"/net/cellular/sims/{slot}"
+    if not cellular_present:
+        ctx.assert_node_unsupported(f"{base}/carrier")
+        return
+
     carrier = ctx.read_node(f"{base}/carrier")
     ctx.assert_true(bool(carrier), f"{base}/carrier must be non-empty")
     ctx.assert_enum(ctx.read_node(f"{base}/network_type"), VALID_NETWORK_TYPES, context=f"{base}/network_type")
@@ -49,22 +53,31 @@ def _check_slot(ctx: SmokeContext, slot: str) -> None:
     ctx.assert_enum(ctx.read_node(f"{base}/sim_state"), VALID_SIM_STATES, context=f"{base}/sim_state")
     ctx.assert_enum(ctx.read_node(f"{base}/call_state"), VALID_CALL_STATES, context=f"{base}/call_state")
 
-    if slot == "default":
-        ctx.assert_ip_lines(ctx.read_node(f"{base}/ip"), context=f"{base}/ip")
     ctx.assert_watch_bounded(f"{base}/data_state", duration=0.5)
 
 
 def run(ctx: SmokeContext) -> None:
+    cellular_present = False
     slots: list[str] = []
 
     def discover() -> None:
-        nonlocal slots
-        slots = [e[:-1] for e in ctx.ls("/net/cellular") if e.endswith("/")]
-        ctx.assert_in("default", slots, "/net/cellular")
+        nonlocal cellular_present, slots
+        raw_present = ctx.read_node("/net/cellular/present")
+        ctx.assert_bool(raw_present, "/net/cellular/present")
+        cellular_present = raw_present == "true"
 
-    ctx.check("cellular", "discover cellular slots", discover)
+        if cellular_present:
+            ctx.assert_ip_lines(ctx.read_node("/net/cellular/ip"), context="/net/cellular/ip")
+        else:
+            ctx.assert_node_unsupported("/net/cellular/ip")
+
+        ctx.assert_bool(ctx.read_node("/net/cellular/sims/present"), "/net/cellular/sims/present")
+        slots = [e[:-1] for e in ctx.ls("/net/cellular/sims") if e.endswith("/")]
+        ctx.assert_in("default", slots, "/net/cellular/sims")
+
+    ctx.check("cellular", "discover cellular tree and sims", discover)
     for slot in slots:
-        ctx.check("cellular", f"slot {slot}", lambda s=slot: _check_slot(ctx, s))
+        ctx.check("cellular", f"sims/{slot}", lambda s=slot: _check_slot(ctx, s, cellular_present))
 
 
 SUITE = ProviderSuite(

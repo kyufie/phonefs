@@ -219,6 +219,14 @@ class BluetoothProvider(
         val btScanPerm = setOf(VfsPermissions.BLUETOOTH_SCAN)
 
         registry.registerFile(
+            "/net/bluetooth/present",
+            netNode(
+                doc = "Whether Bluetooth hardware is present (true/false)",
+                watchable = false
+            ) { "${source.isSupported()}\n" }
+        )
+
+        registry.registerFile(
             "/net/bluetooth/enabled",
             netNode(
                 doc = "Whether the Bluetooth adapter is enabled (true/false)",
