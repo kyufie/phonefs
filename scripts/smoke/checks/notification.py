@@ -112,6 +112,24 @@ def _check_post_watch_dismiss(ctx: SmokeContext) -> None:
         ctx.assert_in(expected_pair, observed, "notification lifecycle events")
 
 
+def _check_post_and_immediate_dismiss_without_list(ctx: SmokeContext) -> None:
+    ctx.require_writable("/notification post and immediate dismiss")
+    posted_id = ctx.action_node("/notification/post", "Smoke test immediate dismiss")
+    ctx.assert_true(bool(posted_id), "/notification/post returned empty id")
+
+    def cleanup() -> None:
+        if posted_id:
+            try:
+                ctx.action_node("/notification/dismiss", posted_id)
+            except Exception:
+                pass
+
+    ctx.defer(cleanup)
+    ctx.action_node("/notification/dismiss", posted_id)
+    _wait_for_id_in_list(ctx, posted_id, present=False)
+    posted_id = ""
+
+
 def _check_invalid_writes(ctx: SmokeContext) -> None:
     ctx.require_writable("/notification invalid write checks")
     ctx.assert_action_rejected("/notification/post", "   ", expected_exit=1)
@@ -126,6 +144,7 @@ def _check_invalid_writes(ctx: SmokeContext) -> None:
 def run(ctx: SmokeContext) -> None:
     ctx.check("notification", "write/watch-only read rejections", lambda: _check_negative_reads(ctx))
     ctx.check("notification", "list TSV read", lambda: _check_list_read(ctx))
+    ctx.check("notification", "post and immediate dismiss without list", lambda: _check_post_and_immediate_dismiss_without_list(ctx))
     ctx.check("notification", "post, events, list, and dismiss", lambda: _check_post_watch_dismiss(ctx))
     ctx.check("notification", "invalid action input rejections", lambda: _check_invalid_writes(ctx))
 

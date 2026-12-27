@@ -465,6 +465,46 @@ class NotificationProviderTest {
     }
 
     @Test
+    fun `alias registry resolves reserved alias on active sync and remains idempotent on subsequent resolve`() {
+        val registry = NotificationAliasRegistry()
+        val postedAlias = registry.reserveForPosted(androidId = 2006, tag = null)
+        val androidKey = "0|com.kyufie.phonefs|2006|null|10235"
+
+        // Before sync/onNotificationPosted, resolveKey cannot map the reserved alias yet.
+        assertNull(registry.resolveKey(postedAlias))
+
+        // Simulates dismissById fallback sync (or onNotificationPosted with no listeners).
+        val firstResolved = registry.resolveOrAssign(
+            androidKey = androidKey,
+            isOwnPackage = true,
+            androidId = 2006,
+            tag = null
+        )
+        assertEquals(postedAlias, firstResolved)
+        assertEquals(androidKey, registry.resolveKey(postedAlias))
+
+        // Subsequent onNotificationPosted or list read returns the same alias without allocating a new one.
+        val secondResolved = registry.resolveOrAssign(
+            androidKey = androidKey,
+            isOwnPackage = true,
+            androidId = 2006,
+            tag = null
+        )
+        assertEquals(postedAlias, secondResolved)
+        assertEquals(androidKey, registry.resolveKey(postedAlias))
+    }
+
+    @Test
+    fun `alias registry consumes pending reserved alias when dismissed before system posts notification`() {
+        val registry = NotificationAliasRegistry()
+        val postedAlias = registry.reserveForPosted(androidId = 2007, tag = null)
+
+        val consumed = registry.consumeReservedByAlias(postedAlias)
+        assertEquals(PostedNotificationIdentity(androidId = 2007, tag = null), consumed)
+        assertNull(registry.consumeReservedByAlias(postedAlias))
+    }
+
+    @Test
     fun `command runner prints generated id from post action`() {
         val source = FakeNotificationSource()
         val vfs = buildVfs(source)

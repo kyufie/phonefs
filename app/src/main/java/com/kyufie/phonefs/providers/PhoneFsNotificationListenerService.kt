@@ -93,6 +93,17 @@ internal class NotificationAliasRegistry {
         return alias
     }
 
+    fun consumeReservedByAlias(alias: String): PostedNotificationIdentity? {
+        val iterator = reservedByPosted.entries.iterator()
+        while (iterator.hasNext()) {
+            val entry = iterator.next()
+            if (entry.value == alias && reservedByPosted.remove(entry.key, alias)) {
+                return entry.key
+            }
+        }
+        return null
+    }
+
     fun pruneInactive(activeKeys: Set<String>) {
         val iterator = keyToAlias.entries.iterator()
         while (iterator.hasNext()) {
@@ -141,15 +152,15 @@ class PhoneFsNotificationListenerService : NotificationListenerService() {
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
-        if (sbn == null || listeners.isEmpty()) return
-        val record = sbn.toRecord(
-            alias = aliases.resolveOrAssign(
-                androidKey = sbn.key,
-                isOwnPackage = sbn.packageName == packageName,
-                androidId = sbn.id,
-                tag = sbn.tag
-            )
+        if (sbn == null) return
+        val alias = aliases.resolveOrAssign(
+            androidKey = sbn.key,
+            isOwnPackage = sbn.packageName == packageName,
+            androidId = sbn.id,
+            tag = sbn.tag
         )
+        if (listeners.isEmpty()) return
+        val record = sbn.toRecord(alias = alias)
         if (shouldSuppressSummary(sbn.key, record)) {
             listeners.forEach { it.onSnapshotChanged() }
             return
@@ -191,32 +202,51 @@ class PhoneFsNotificationListenerService : NotificationListenerService() {
     fun currentRecords(): List<NotificationRecord> {
         val raw = try {
             val active = activeNotifications ?: return emptyList()
-            val activeKeys = HashSet<String>(active.size)
-            val records = active.map { sbn ->
-                activeKeys.add(sbn.key)
-                val alias = aliases.resolveOrAssign(
-                    androidKey = sbn.key,
-                    isOwnPackage = sbn.packageName == packageName,
-                    androidId = sbn.id,
-                    tag = sbn.tag
-                )
-                sbn.toRecord(alias = alias)
-            }
-            aliases.pruneInactive(activeKeys)
-            records
+            syncAliases(active)
         } catch (_: SecurityException) {
             emptyList()
         }
         return filterGroupSummaries(raw)
     }
 
+    private fun syncAliases(active: Array<StatusBarNotification>): List<NotificationRecord> {
+        val activeKeys = HashSet<String>(active.size)
+        val records = active.map { sbn ->
+            activeKeys.add(sbn.key)
+            val alias = aliases.resolveOrAssign(
+                androidKey = sbn.key,
+                isOwnPackage = sbn.packageName == packageName,
+                androidId = sbn.id,
+                tag = sbn.tag
+            )
+            sbn.toRecord(alias = alias)
+        }
+        aliases.pruneInactive(activeKeys)
+        return records
+    }
+
     fun dismissById(aliasOrKey: String): NotificationDismissResult {
-        val targetKey = aliases.resolveKey(aliasOrKey) ?: return NotificationDismissResult.NOT_FOUND
-        val match = try {
-            activeNotifications?.firstOrNull { it.key == targetKey }
+        val active = try {
+            activeNotifications
         } catch (_: SecurityException) {
             null
         } ?: return NotificationDismissResult.NOT_FOUND
+
+        val targetKey = aliases.resolveKey(aliasOrKey) ?: run {
+            syncAliases(active)
+            aliases.resolveKey(aliasOrKey)
+        }
+        if (targetKey == null) {
+            val pending = aliases.consumeReservedByAlias(aliasOrKey)
+                ?: return NotificationDismissResult.NOT_FOUND
+            val nm = getSystemService(NotificationManager::class.java)
+                ?: return NotificationDismissResult.NOT_FOUND
+            nm.cancel(pending.tag, pending.androidId)
+            return NotificationDismissResult.DISMISSED
+        }
+
+        val match = active.firstOrNull { it.key == targetKey }
+            ?: return NotificationDismissResult.NOT_FOUND
 
         val flags = match.notification.flags
         val strategy = classifyDismissStrategy(
