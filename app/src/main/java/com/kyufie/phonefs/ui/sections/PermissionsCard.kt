@@ -50,6 +50,16 @@ fun PermissionsCard(
         contentSpacing = 12.dp,
         contentHorizontalPadding = 0.dp
     ) {
+        Text(
+            text = stringResource(R.string.permissions_description),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(
+                start = SectionCardDefaults.ContentHorizontalPadding,
+                end = SectionCardDefaults.ContentHorizontalPadding,
+                bottom = 8.dp
+            )
+        )
         permissions.forEachIndexed { index, item ->
             key(item.id) {
                 if (index > 0) {

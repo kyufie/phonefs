@@ -29,6 +29,7 @@
     <string name="dialog_listen_syntax_message">Enter an IP literal, CIDR subnet, \@interface, or a combination of all of them.\n\n127.0.0.1 / 0.0.0.0 / ::\nLocalhost, all interfaces, or exact IP\n\n192.168.1.0/24\nSubnet across active interfaces\n\n\@wlan0\nAll non-link-local IPs on wlan0\n\n192.168.1.42\@wlan0\nExact IP on wlan0\n\n192.168.1.0/24\@wlan0\nSubnet on wlan0</string>
 
     <string name="section_permissions">Permissions</string>
+    <string name="permissions_description">Permissions are not mandatory, but they affect which nodes you can use.</string>
     <string name="button_service_description">Capture hardware button presses (e.g. volume)</string>
     <string name="permission_grant">Grant</string>
     <string name="section_authorized_keys">Authorized Keys</string>
