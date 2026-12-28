@@ -20,7 +20,7 @@ internal data class ReleaseCheckState(
 /** Persistence abstraction so [ReleaseChecker] can be unit-tested without Android [Context]. */
 internal interface ReleaseCheckStore {
     fun load(): ReleaseCheckState
-    fun saveLastChecked(nowMs: Long, latestTag: String? = null)
+    fun saveLastChecked(nowMs: Long, latestTag: String)
     fun saveDismissedTag(tag: String)
 }
 
@@ -33,12 +33,10 @@ private class SharedPreferencesReleaseCheckStore(context: Context) : ReleaseChec
         dismissedTag = prefs.getString(KEY_DISMISSED_TAG, null)
     )
 
-    override fun saveLastChecked(nowMs: Long, latestTag: String?) {
+    override fun saveLastChecked(nowMs: Long, latestTag: String) {
         prefs.edit {
             putLong(KEY_LAST_CHECKED_MS, nowMs)
-            if (latestTag != null) {
-                putString(KEY_CACHED_TAG, latestTag)
-            }
+            putString(KEY_CACHED_TAG, latestTag)
         }
     }
 
@@ -80,11 +78,9 @@ class ReleaseChecker internal constructor(
         var state = store.load()
         if (nowMs - state.lastCheckedMs >= CHECK_INTERVAL_MS) {
             val fetchedTag = fetchLatestTag()
-            store.saveLastChecked(nowMs, fetchedTag)
-            state = if (fetchedTag != null) {
-                state.copy(lastCheckedMs = nowMs, cachedLatestTag = fetchedTag)
-            } else {
-                state.copy(lastCheckedMs = nowMs)
+            if (fetchedTag != null) {
+                store.saveLastChecked(nowMs, fetchedTag)
+                state = state.copy(lastCheckedMs = nowMs, cachedLatestTag = fetchedTag)
             }
         }
         return buildNotice(state)
@@ -118,7 +114,8 @@ class ReleaseChecker internal constructor(
     companion object {
         private const val METADATA_FILE = "version.json"
         internal const val CHECK_INTERVAL_MS = 24L * 60L * 60L * 1000L
-        private const val TIMEOUT_MS = 5_000
+        private const val TIMEOUT_MS = 30_000
+        internal const val MAX_RESPONSE_BYTES = 16 * 1024
 
         internal fun fetchUrlText(url: String): String? {
             return runCatching {
@@ -130,11 +127,26 @@ class ReleaseChecker internal constructor(
                 }
                 try {
                     if (connection.responseCode != HttpURLConnection.HTTP_OK) return@runCatching null
-                    connection.inputStream.bufferedReader().use { it.readText() }
+                    if (connection.contentLengthLong > MAX_RESPONSE_BYTES) return@runCatching null
+                    connection.inputStream.use { input ->
+                        readBoundedText(input, MAX_RESPONSE_BYTES)
+                    }
                 } finally {
                     connection.disconnect()
                 }
             }.getOrNull()
+        }
+
+        private fun readBoundedText(input: java.io.InputStream, maxBytes: Int): String? {
+            val buffer = ByteArray(maxBytes + 1)
+            var total = 0
+            while (total < buffer.size) {
+                val read = input.read(buffer, total, buffer.size - total)
+                if (read == -1) break
+                total += read
+            }
+            if (total > maxBytes) return null
+            return String(buffer, 0, total, Charsets.UTF_8)
         }
     }
 }

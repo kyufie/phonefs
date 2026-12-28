@@ -14,12 +14,8 @@ class ReleaseCheckerTest {
     ) : ReleaseCheckStore {
         override fun load(): ReleaseCheckState = state
 
-        override fun saveLastChecked(nowMs: Long, latestTag: String?) {
-            state = if (latestTag != null) {
-                state.copy(lastCheckedMs = nowMs, cachedLatestTag = latestTag)
-            } else {
-                state.copy(lastCheckedMs = nowMs)
-            }
+        override fun saveLastChecked(nowMs: Long, latestTag: String) {
+            state = state.copy(lastCheckedMs = nowMs, cachedLatestTag = latestTag)
         }
 
         override fun saveDismissedTag(tag: String) {
@@ -108,7 +104,7 @@ class ReleaseCheckerTest {
     }
 
     @Test
-    fun `failed fetch updates throttle timestamp and retains cached notice`() {
+    fun `failed fetch does not start cooldown and retains cached notice`() {
         val store = FakeReleaseCheckStore()
         var fetchCount = 0
         var shouldFail = false
@@ -129,11 +125,14 @@ class ReleaseCheckerTest {
         val t1 = t0 + ReleaseChecker.CHECK_INTERVAL_MS
         assertEquals("v0.2.0", checker.checkForUpdate(nowMs = t1)?.tag)
         assertEquals(2, fetchCount)
-        assertEquals(t1, store.state.lastCheckedMs)
+        assertEquals(t0, store.state.lastCheckedMs)
 
-        // Failed check still throttles subsequent calls within the interval.
-        assertEquals("v0.2.0", checker.checkForUpdate(nowMs = t1 + 1_000L)?.tag)
-        assertEquals(2, fetchCount)
+        // Failed check does not block retrying once connectivity recovers.
+        shouldFail = false
+        val t2 = t1 + 1_000L
+        assertEquals("v0.2.0", checker.checkForUpdate(nowMs = t2)?.tag)
+        assertEquals(3, fetchCount)
+        assertEquals(t2, store.state.lastCheckedMs)
     }
 
     @Test
@@ -176,6 +175,12 @@ class ReleaseCheckerTest {
                 exchange.sendResponseHeaders(404, -1)
                 exchange.close()
             }
+            server.createContext("/huge/releases/latest/download/version.json") { exchange ->
+                val padding = " ".repeat(ReleaseChecker.MAX_RESPONSE_BYTES + 128)
+                val bytes = """{"tag":"v0.2.0"}$padding""".toByteArray()
+                exchange.sendResponseHeaders(200, bytes.size.toLong())
+                exchange.responseBody.use { it.write(bytes) }
+            }
             server.start()
 
             val baseUrl = "http://127.0.0.1:${server.address.port}"
@@ -198,6 +203,13 @@ class ReleaseCheckerTest {
                 store = FakeReleaseCheckStore()
             )
             assertNull(missingChecker.checkForUpdate(nowMs = ReleaseChecker.CHECK_INTERVAL_MS))
+
+            val hugeChecker = ReleaseChecker(
+                repoUrl = "$baseUrl/huge",
+                currentVersionName = "0.1.0",
+                store = FakeReleaseCheckStore()
+            )
+            assertNull(hugeChecker.checkForUpdate(nowMs = ReleaseChecker.CHECK_INTERVAL_MS))
         } finally {
             server.stop(0)
         }
