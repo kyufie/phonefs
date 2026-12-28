@@ -52,6 +52,10 @@ You can read, write, or watch for changes on each file.
 
 ## Getting Started
 
+<p align="center">
+  <img src="docs/screenshots/main.png" width="320" alt="phonefs app showing SSH Server and Authorized Keys cards" />
+</p>
+
 1. Open **phonefs** on your phone and add your OpenSSH public key under **Authorized Keys**.
 2. Tap **Start** in the app. By default, **phonefs** listens locally on `127.0.0.1:2222`.
 3. Connect from your computer or locally (e.g. with Termux)
