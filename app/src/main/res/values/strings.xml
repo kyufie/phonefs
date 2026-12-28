@@ -7,22 +7,26 @@
     <string name="action_starting_server">Starting…</string>
     <string name="action_stopping_server">Stopping…</string>
     <string name="label_listen_address">Listen address</string>
-    <string name="listen_localhost_compact">Localhost (127.0.0.1)</string>
+    <string name="placeholder_listen_address">127.0.0.1, @wlan0, 192.168.1.0/24</string>
     <string name="listen_localhost_title">Localhost only (Recommended)</string>
     <string name="listen_localhost_subtitle">127.0.0.1 · Local device &amp; adb forward only</string>
-    <string name="listen_all_compact">All (0.0.0.0)</string>
     <string name="listen_all_title">All network interfaces</string>
     <string name="listen_all_subtitle">0.0.0.0 · Reachable from Wi-Fi, VPN, or mobile networks</string>
     <string name="label_port">Port</string>
 
     <string name="warning_public_all_interfaces">Listening on all interfaces (0.0.0.0). Any device on your Wi-Fi, hotspot, VPN, or mobile network can attempt to connect.</string>
     <string name="warning_public_specific_ip">Listening on %1$s. Other devices on that network can reach this SSH server.</string>
+    <string name="notification_listening_on">SSH server listening on %1$s</string>
+    <string name="notification_waiting_target">Waiting for %1$s (port %2$d)…</string>
     <string name="warning_battery_optimization">Battery optimization is enabled. Android may kill or throttle the SSH server in the background unless exemption is granted.</string>
 
     <string name="dialog_public_listen_title">Expose SSH server to network?</string>
     <string name="dialog_public_listen_all_message">Listening on 0.0.0.0 makes the SSH server reachable on every active network interface (Wi-Fi, hotspot, VPN, and mobile data).\n\nOnly devices with an authorized SSH public key can authenticate, but the port will be visible to other devices on the network.</string>
     <string name="dialog_public_listen_ip_message">Listening on %1$s makes the SSH server reachable to other devices on that network.\n\nMake sure you trust the network and only authorize trusted SSH public keys.</string>
     <string name="action_confirm_public_listen">Listen publicly</string>
+    <string name="action_listen_syntax_guide">Syntax guide</string>
+    <string name="dialog_listen_syntax_title">Listen address syntax</string>
+    <string name="dialog_listen_syntax_message">Enter an IP literal, CIDR subnet, \@interface, or a combination of all of them.\n\n127.0.0.1 / 0.0.0.0 / ::\nLocalhost, all interfaces, or exact IP\n\n192.168.1.0/24\nSubnet across active interfaces\n\n\@wlan0\nAll non-link-local IPs on wlan0\n\n192.168.1.42\@wlan0\nExact IP on wlan0\n\n192.168.1.0/24\@wlan0\nSubnet on wlan0</string>
 
     <string name="section_permissions">Permissions</string>
     <string name="button_service_description">Capture hardware button presses (e.g. volume)</string>

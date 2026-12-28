@@ -16,6 +16,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -59,19 +60,17 @@ fun ServerStatusCard(
     onShowSnackbar: (String) -> Unit
 ) {
     var listenMenuExpanded by remember { mutableStateOf(false) }
+    var showSyntaxGuide by rememberSaveable { mutableStateOf(false) }
     var pendingPublicHost by remember { mutableStateOf<String?>(null) }
+    var pendingStartAfterConfirm by remember { mutableStateOf(false) }
+    var hostInput by remember { mutableStateOf(state.listenConfig.host) }
+    var hostError by remember { mutableStateOf<String?>(null) }
     var portInput by remember { mutableStateOf(state.listenConfig.port.toString()) }
     var portError by remember { mutableStateOf<String?>(null) }
     val focusManager = LocalFocusManager.current
 
     val saveHostError = stringResource(R.string.error_save_listen_host)
     val savePortError = stringResource(R.string.error_save_port)
-
-    fun applyHostSelection(host: String) {
-        callbacks.onSelectListenHost(host).onFailure { err ->
-            onShowSnackbar(err.message ?: saveHostError)
-        }
-    }
 
     fun commitPortIfValid() {
         ListenAddressValidator.validatePort(portInput).onSuccess { validPort ->
@@ -82,6 +81,48 @@ fun ServerStatusCard(
                 }
             }
         }
+    }
+
+    fun applyHostSelection(host: String, startAfterSave: Boolean = false) {
+        callbacks.onSelectListenHost(host).fold(
+            onSuccess = { saved ->
+                hostInput = saved
+                hostError = null
+                if (startAfterSave) {
+                    commitPortIfValid()
+                    callbacks.onStart()
+                }
+            },
+            onFailure = { err ->
+                onShowSnackbar(err.message ?: saveHostError)
+            }
+        )
+    }
+
+    fun commitHostIfValid(startAfterCommit: Boolean = false): Boolean {
+        val validHost = ListenAddressValidator.validateListenTarget(hostInput).getOrElse { err ->
+            hostError = err.message ?: saveHostError
+            return false
+        }
+        hostError = null
+        if (validHost != state.listenConfig.host) {
+            if (ListenAddressValidator.isPublicListenHost(validHost)) {
+                pendingStartAfterConfirm = startAfterCommit
+                pendingPublicHost = validHost
+                return false
+            }
+            applyHostSelection(validHost, startAfterSave = startAfterCommit)
+            return !startAfterCommit
+        }
+        return true
+    }
+
+    fun onHostChange(newValue: String) {
+        hostInput = newValue
+        ListenAddressValidator.validateListenTarget(newValue).fold(
+            onSuccess = { hostError = null },
+            onFailure = { err -> hostError = err.message ?: saveHostError }
+        )
     }
 
     fun onPortChange(newValue: String) {
@@ -98,6 +139,14 @@ fun ServerStatusCard(
         if (controlsLocked) listenMenuExpanded = false
     }
 
+    LaunchedEffect(state.listenConfig.host) {
+        val normalizedCurrent = ListenAddressValidator.validateListenTarget(hostInput).getOrNull()
+        if (normalizedCurrent != state.listenConfig.host) {
+            hostInput = state.listenConfig.host
+            hostError = null
+        }
+    }
+
     LaunchedEffect(state.listenConfig.port) {
         if (portInput.trim().toIntOrNull() != state.listenConfig.port) {
             portInput = state.listenConfig.port.toString()
@@ -109,11 +158,22 @@ fun ServerStatusCard(
         PublicListenConfirmDialog(
             targetHost = targetHost,
             onConfirm = {
+                val shouldStart = pendingStartAfterConfirm
                 pendingPublicHost = null
-                applyHostSelection(targetHost)
+                pendingStartAfterConfirm = false
+                applyHostSelection(targetHost, startAfterSave = shouldStart)
             },
-            onDismiss = { pendingPublicHost = null }
+            onDismiss = {
+                pendingPublicHost = null
+                pendingStartAfterConfirm = false
+                hostInput = state.listenConfig.host
+                hostError = null
+            }
         )
+    }
+
+    if (showSyntaxGuide) {
+        ListenSyntaxGuideDialog(onDismiss = { showSyntaxGuide = false })
     }
 
     SectionCard(
@@ -151,7 +211,8 @@ fun ServerStatusCard(
                 ListenAddressDropdown(
                     isRunning = controlsLocked,
                     expanded = listenMenuExpanded,
-                    listenHost = state.listenConfig.host,
+                    hostInput = hostInput,
+                    hostError = hostError,
                     interfaceOptions = state.interfaceOptions,
                     onExpandedChange = { nextExpanded ->
                         if (!controlsLocked) {
@@ -159,13 +220,28 @@ fun ServerStatusCard(
                             listenMenuExpanded = nextExpanded
                         }
                     },
+                    onHostInputChange = ::onHostChange,
+                    onCommitHost = { commitHostIfValid() },
+                    onDone = {
+                        commitHostIfValid()
+                        focusManager.clearFocus()
+                    },
                     onSelectHost = { host ->
                         listenMenuExpanded = false
-                        if (ListenAddressValidator.isPublicListenHost(host)) {
+                        focusManager.clearFocus()
+                        if (host == state.listenConfig.host) {
+                            hostInput = host
+                            hostError = null
+                        } else if (ListenAddressValidator.isPublicListenHost(host)) {
+                            pendingStartAfterConfirm = false
                             pendingPublicHost = host
                         } else {
                             applyHostSelection(host)
                         }
+                    },
+                    onShowSyntaxGuide = {
+                        listenMenuExpanded = false
+                        showSyntaxGuide = true
                     },
                     modifier = Modifier.weight(1f)
                 )
@@ -207,10 +283,12 @@ fun ServerStatusCard(
             ServerControlButton(
                 isRunning = state.isRunning,
                 isTransitioning = state.isTransitioning,
-                startEnabled = portError == null,
+                startEnabled = hostError == null && portError == null,
                 onStart = {
-                    commitPortIfValid()
-                    callbacks.onStart()
+                    if (commitHostIfValid(startAfterCommit = true)) {
+                        commitPortIfValid()
+                        callbacks.onStart()
+                    }
                 },
                 onStop = callbacks.onStop
             )

@@ -1,7 +1,11 @@
 package com.kyufie.phonefs.ui.sections.serverstatus
 
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -9,12 +13,14 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.ExposedDropdownMenu
 import androidx.compose.material3.ExposedDropdownMenuAnchorType
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -24,6 +30,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.res.stringResource
@@ -41,22 +48,19 @@ import com.kyufie.phonefs.ssh.NetworkInterfaceOption
 internal fun ListenAddressDropdown(
     isRunning: Boolean,
     expanded: Boolean,
-    listenHost: String,
+    hostInput: String,
+    hostError: String?,
     interfaceOptions: List<NetworkInterfaceOption>,
     onExpandedChange: (Boolean) -> Unit,
+    onHostInputChange: (String) -> Unit,
+    onCommitHost: () -> Unit,
+    onDone: () -> Unit,
     onSelectHost: (String) -> Unit,
+    onShowSyntaxGuide: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val matchedInterfaceLabel = remember(listenHost, interfaceOptions) {
-        interfaceOptions.firstOrNull { it.address == listenHost }?.let {
-            "${it.interfaceName} (${it.address})"
-        }
-    }
-    val selectedListenLabel = when (listenHost) {
-        ListenAddressValidator.DEFAULT_HOST -> stringResource(R.string.listen_localhost_compact)
-        ListenAddressValidator.ALL_INTERFACES_HOST -> stringResource(R.string.listen_all_compact)
-        else -> matchedInterfaceLabel ?: listenHost
-    }
+    var hadFocus by remember { mutableStateOf(false) }
+    val trimmedInput = hostInput.trim()
 
     ExposedDropdownMenuBox(
         expanded = expanded,
@@ -64,18 +68,30 @@ internal fun ListenAddressDropdown(
         modifier = modifier
     ) {
         OutlinedTextField(
-            value = selectedListenLabel,
-            onValueChange = {},
-            readOnly = true,
+            value = hostInput,
+            onValueChange = onHostInputChange,
+            readOnly = false,
             enabled = !isRunning,
             singleLine = true,
             label = { Text(stringResource(R.string.label_listen_address)) },
+            placeholder = { Text(stringResource(R.string.placeholder_listen_address)) },
+            isError = hostError != null,
+            supportingText = hostError?.let { msg -> { Text(msg) } },
             trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
             colors = ExposedDropdownMenuDefaults.outlinedTextFieldColors(),
+            keyboardOptions = KeyboardOptions(
+                keyboardType = KeyboardType.Ascii,
+                imeAction = ImeAction.Done
+            ),
+            keyboardActions = KeyboardActions(onDone = { onDone() }),
             shape = RoundedCornerShape(16.dp),
             modifier = Modifier
-                .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable, enabled = !isRunning)
+                .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryEditable, enabled = !isRunning)
                 .fillMaxWidth()
+                .onFocusChanged { focusState ->
+                    if (hadFocus && !focusState.isFocused) onCommitHost()
+                    hadFocus = focusState.isFocused
+                }
         )
 
         ExposedDropdownMenu(
@@ -83,25 +99,46 @@ internal fun ListenAddressDropdown(
             onDismissRequest = { onExpandedChange(false) }
         ) {
             ListenAddressDropdownItem(
-                selected = listenHost == ListenAddressValidator.DEFAULT_HOST,
+                selected = trimmedInput == ListenAddressValidator.DEFAULT_HOST,
                 title = stringResource(R.string.listen_localhost_title),
                 subtitle = stringResource(R.string.listen_localhost_subtitle),
                 onClick = { onSelectHost(ListenAddressValidator.DEFAULT_HOST) }
             )
             ListenAddressDropdownItem(
-                selected = listenHost == ListenAddressValidator.ALL_INTERFACES_HOST,
+                selected = trimmedInput == ListenAddressValidator.ALL_INTERFACES_HOST,
                 title = stringResource(R.string.listen_all_title),
                 subtitle = stringResource(R.string.listen_all_subtitle),
                 onClick = { onSelectHost(ListenAddressValidator.ALL_INTERFACES_HOST) }
             )
             interfaceOptions.forEach { option ->
+                val target = "@${option.interfaceName}"
                 ListenAddressDropdownItem(
-                    selected = listenHost == option.address,
-                    title = option.interfaceName,
-                    subtitle = option.address,
-                    onClick = { onSelectHost(option.address) }
+                    selected = trimmedInput == target,
+                    title = target,
+                    subtitle = option.addresses.joinToString(", "),
+                    onClick = { onSelectHost(target) }
                 )
             }
+            HorizontalDivider(modifier = Modifier.padding(bottom = 8.dp))
+            DropdownMenuItem(
+                text = {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Info,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Text(
+                            text = stringResource(R.string.action_listen_syntax_guide),
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                    }
+                },
+                onClick = onShowSyntaxGuide
+            )
         }
     }
 }
@@ -149,7 +186,10 @@ private fun ListenAddressDropdownItem(
 ) {
     DropdownMenuItem(
         text = {
-            Column {
+            Column(
+                modifier = Modifier.padding(vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
                 Text(
                     text = title,
                     style = MaterialTheme.typography.bodyMedium,

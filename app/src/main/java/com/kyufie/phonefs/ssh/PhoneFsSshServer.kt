@@ -3,10 +3,14 @@ package com.kyufie.phonefs.ssh
 import android.content.Context
 import com.kyufie.phonefs.commands.CommandRunner
 import org.apache.sshd.common.compression.BuiltinCompressions
+import org.apache.sshd.common.io.IoAcceptor
 import org.apache.sshd.common.util.OsUtils
 import org.apache.sshd.core.CoreModuleProperties
+import org.apache.sshd.server.ServerBuilder
 import org.apache.sshd.server.SshServer
 import org.apache.sshd.server.forward.RejectAllForwardingFilter
+import java.net.InetAddress
+import java.net.InetSocketAddress
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.SynchronousQueue
 import java.util.concurrent.ThreadFactory
@@ -21,14 +25,26 @@ class PhoneFsSshServer(
     private val defaultHost: String = DEFAULT_HOST,
     private val defaultPort: Int = DEFAULT_PORT
 ) {
-    private var server: SshServer? = null
+    private var server: DynamicSshServer? = null
     private var executor: ExecutorService? = null
     private var activeHost: String = defaultHost
     private var activePort: Int = defaultPort
+    private var activeAddresses: List<InetSocketAddress> = emptyList()
 
     @Synchronized
     fun start(host: String = defaultHost, port: Int = defaultPort) {
-        if (server != null) return
+        val addresses = ListenAddressValidator.resolveAddresses(host)
+        require(addresses.isNotEmpty()) { "No active addresses resolved for $host" }
+        start(addresses, port)
+    }
+
+    @Synchronized
+    fun start(addresses: List<InetAddress>, port: Int) {
+        if (server != null) {
+            reconcileAddresses(addresses)
+            return
+        }
+        require(addresses.isNotEmpty()) { "At least one bind address is required" }
 
         System.setProperty("user.home", context.filesDir.absolutePath)
         System.setProperty(OsUtils.ANDROID_MODE_OVERRIDE_PROP, "true")
@@ -36,8 +52,9 @@ class PhoneFsSshServer(
         OsUtils.setAndroid(true)
 
         val exec = createWorkerExecutor()
-        val sshd = SshServer.setUpDefaultServer().apply {
-            this.host = host
+        val hostList = addresses.mapNotNull { it.hostAddress }.joinToString(",")
+        val sshd = (ServerBuilder.builder().factory { DynamicSshServer() }.build() as DynamicSshServer).apply {
+            this.host = hostList
             this.port = port
             CoreModuleProperties.NIO_WORKERS.set(this, NIO_WORKER_COUNT)
             compressionFactories = listOf(BuiltinCompressions.none)
@@ -50,11 +67,51 @@ class PhoneFsSshServer(
             shellFactory = RestrictedShellFactory(commandRunner, exec)
         }
 
-        sshd.start()
+        try {
+            sshd.start()
+        } catch (e: Exception) {
+            try {
+                sshd.stop(true)
+            } catch (_: Exception) {
+                // Best-effort cleanup after failed start.
+            }
+            exec.shutdownNow()
+            throw e
+        }
+
         executor = exec
         server = sshd
-        activeHost = host
         activePort = port
+        activeAddresses = sshd.activeAcceptor
+            ?.boundAddresses
+            ?.filterIsInstance<InetSocketAddress>()
+            .orEmpty()
+        activeHost = formatBoundHosts(activeAddresses)
+    }
+
+    @Synchronized
+    fun reconcileAddresses(addresses: List<InetAddress>): List<InetSocketAddress> {
+        val sshd = server ?: return emptyList()
+        val acceptor = sshd.activeAcceptor ?: return emptyList()
+        val desired = addresses.map { InetSocketAddress(it, activePort) }.toSet()
+        val current = acceptor.boundAddresses
+            .filterIsInstance<InetSocketAddress>()
+            .toSet()
+
+        val toUnbind = current - desired
+        if (toUnbind.isNotEmpty()) {
+            acceptor.unbind(toUnbind)
+        }
+
+        val toBind = desired - current
+        for (addr in toBind) {
+            acceptor.bind(addr)
+        }
+
+        val bound = acceptor.boundAddresses.filterIsInstance<InetSocketAddress>()
+        activeAddresses = bound
+        activeHost = formatBoundHosts(bound)
+        return bound
     }
 
     @Synchronized
@@ -63,6 +120,7 @@ class PhoneFsSshServer(
             server?.stop(true)
         } finally {
             server = null
+            activeAddresses = emptyList()
             executor?.shutdownNow()
             executor = null
         }
@@ -73,6 +131,11 @@ class PhoneFsSshServer(
     fun getListenHost(): String = activeHost
 
     fun getListenPort(): Int = activePort
+
+    fun getBoundAddresses(): List<InetSocketAddress> = activeAddresses
+
+    private fun formatBoundHosts(addresses: List<InetSocketAddress>): String =
+        addresses.joinToString(", ") { it.address.hostAddress?.substringBefore('%').orEmpty() }
 
     private fun createWorkerExecutor(): ExecutorService {
         val threadIndex = AtomicInteger(1)
@@ -89,6 +152,15 @@ class PhoneFsSshServer(
             SynchronousQueue(),
             factory
         )
+    }
+
+    private class DynamicSshServer : SshServer() {
+        var activeAcceptor: IoAcceptor? = null
+            private set
+
+        override fun createAcceptor(): IoAcceptor {
+            return super.createAcceptor().also { activeAcceptor = it }
+        }
     }
 
     companion object {

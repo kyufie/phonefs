@@ -7,6 +7,11 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.net.ConnectivityManager
+import android.net.LinkProperties
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.net.NetworkRequest
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -51,8 +56,10 @@ import java.util.concurrent.CopyOnWriteArraySet
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -66,6 +73,12 @@ class PhoneFsService : Service() {
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(1))
     private var sshServer: PhoneFsSshServer? = null
     private var vfs: VirtualFileSystem? = null
+    private var activeConfig: ServerListenConfig? = null
+    private var networkCallback: ConnectivityManager.NetworkCallback? = null
+    private var networkSyncJob: Job? = null
+    private val connectivityManager: ConnectivityManager? by lazy {
+        getSystemService(ConnectivityManager::class.java)
+    }
     private val clients = CopyOnWriteArraySet<Messenger>()
     private val incomingMessenger = Messenger(
         Handler(Looper.getMainLooper()) { msg ->
@@ -169,7 +182,11 @@ class PhoneFsService : Service() {
         // A boot start must not downgrade the types of a server that is already up.
         if (fromBoot && (status.running || status.isTransitioning)) return START_STICKY
 
-        val notification = buildNotification(config)
+        val notification = if (intent?.action == ACTION_UPDATE_FOREGROUND) {
+            buildNotification(config, status.activeHost, status.waitingTarget)
+        } else {
+            buildNotification(config, boundHosts = null, waitingTarget = null)
+        }
         promoteToForeground(notification, fromBoot)
         if (fromBoot) restoreCameraType(notification)
 
@@ -182,41 +199,139 @@ class PhoneFsService : Service() {
             return START_STICKY
         }
 
-        _status.update { it.copy(isTransitioning = true, lastError = null) }
+        activeConfig = config
+        _status.update { it.copy(isTransitioning = true, waitingTarget = null, lastError = null) }
         broadcastStatus(_status.value)
         serviceScope.launch {
-            try {
-                val server = ensureSshServer()
-                server.start(host = config.host, port = config.port)
-                val isStarted = server.isRunning()
-                updateState(
-                    running = isStarted,
-                    isTransitioning = false,
-                    host = if (isStarted) server.getListenHost() else null,
-                    port = if (isStarted) server.getListenPort() else config.port,
-                    lastError = null
-                )
-            } catch (e: Exception) {
-                updateState(
-                    running = false,
-                    isTransitioning = false,
-                    host = null,
-                    port = config.port,
-                    lastError = e.message?.takeIf { it.isNotBlank() } ?: "Failed to start SSH server"
-                )
-                withContext(Dispatchers.Main) {
-                    bootOverlay.remove()
-                    if (fromBoot) notifyBootFailure(_status.value.lastError.orEmpty())
-                    ServiceCompat.stopForeground(
-                        this@PhoneFsService,
-                        ServiceCompat.STOP_FOREGROUND_REMOVE
-                    )
-                    stopSelf()
-                }
+            if (ListenAddressValidator.requiresDynamicResolution(config.host)) {
+                registerNetworkWatcher()
+            } else {
+                unregisterNetworkWatcher()
             }
+            syncServerWithCurrentNetwork(config, isInitialStart = true, fromBoot = fromBoot)
         }
 
         return START_STICKY
+    }
+
+    private suspend fun syncServerWithCurrentNetwork(
+        config: ServerListenConfig,
+        isInitialStart: Boolean,
+        fromBoot: Boolean
+    ) {
+        if (!isInitialStart && activeConfig == null) return
+        try {
+            val addresses = ListenAddressValidator.resolveAddresses(config.host)
+            if (addresses.isEmpty()) {
+                if (sshServer?.isRunning() == true) {
+                    sshServer?.reconcileAddresses(emptyList())
+                }
+                updateForegroundNotification(config, boundHosts = null, waitingTarget = config.host)
+                updateState(
+                    running = true,
+                    isTransitioning = false,
+                    host = null,
+                    port = config.port,
+                    waitingTarget = config.host,
+                    lastError = null
+                )
+                return
+            }
+
+            val server = ensureSshServer()
+            if (!server.isRunning()) {
+                server.start(addresses = addresses, port = config.port)
+            } else {
+                server.reconcileAddresses(addresses)
+            }
+            val boundHosts = server.getListenHost()
+            val activePort = server.getListenPort()
+            updateForegroundNotification(config, boundHosts = boundHosts, waitingTarget = null)
+            updateState(
+                running = true,
+                isTransitioning = false,
+                host = boundHosts,
+                port = activePort,
+                waitingTarget = null,
+                lastError = null
+            )
+        } catch (e: Exception) {
+            unregisterNetworkWatcher()
+            networkSyncJob?.cancel()
+            networkSyncJob = null
+            activeConfig = null
+            try {
+                sshServer?.stop()
+            } catch (_: Exception) {
+                // Best-effort cleanup after failed sync/start.
+            }
+            sshServer = null
+            updateState(
+                running = false,
+                isTransitioning = false,
+                host = null,
+                port = config.port,
+                waitingTarget = null,
+                lastError = e.message?.takeIf { it.isNotBlank() } ?: "Failed to start SSH server"
+            )
+            withContext(Dispatchers.Main) {
+                bootOverlay.remove()
+                if (fromBoot && isInitialStart) notifyBootFailure(_status.value.lastError.orEmpty())
+                ServiceCompat.stopForeground(
+                    this@PhoneFsService,
+                    ServiceCompat.STOP_FOREGROUND_REMOVE
+                )
+                stopSelf()
+            }
+        }
+    }
+
+    private fun registerNetworkWatcher() {
+        if (networkCallback != null) return
+        val cm = connectivityManager ?: return
+        val callback = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) = scheduleNetworkSync()
+            override fun onLost(network: Network) = scheduleNetworkSync()
+            override fun onLinkPropertiesChanged(network: Network, linkProperties: LinkProperties) =
+                scheduleNetworkSync()
+        }
+        val request = NetworkRequest.Builder()
+            .removeCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
+            .build()
+        try {
+            cm.registerNetworkCallback(request, callback)
+            networkCallback = callback
+        } catch (e: SecurityException) {
+            Log.w(TAG, "Unable to register network callback", e)
+        }
+    }
+
+    private fun unregisterNetworkWatcher() {
+        val callback = networkCallback ?: return
+        networkCallback = null
+        try {
+            connectivityManager?.unregisterNetworkCallback(callback)
+        } catch (_: IllegalArgumentException) {
+            // Already unregistered.
+        }
+    }
+
+    private fun scheduleNetworkSync() {
+        networkSyncJob?.cancel()
+        networkSyncJob = serviceScope.launch {
+            delay(NETWORK_SYNC_DEBOUNCE_MS)
+            val config = activeConfig ?: return@launch
+            syncServerWithCurrentNetwork(config, isInitialStart = false, fromBoot = false)
+        }
+    }
+
+    private fun updateForegroundNotification(
+        config: ServerListenConfig,
+        boundHosts: String?,
+        waitingTarget: String?
+    ) {
+        val manager = getSystemService(NotificationManager::class.java) ?: return
+        manager.notify(NOTIFICATION_ID, buildNotification(config, boundHosts, waitingTarget))
     }
 
     /** Location stays in the types only with "Allow all the time", as at boot. */
@@ -273,6 +388,10 @@ class PhoneFsService : Service() {
 
     private fun stopServer() {
         bootOverlay.remove()
+        unregisterNetworkWatcher()
+        networkSyncJob?.cancel()
+        networkSyncJob = null
+        activeConfig = null
         _status.update { it.copy(isTransitioning = true) }
         broadcastStatus(_status.value)
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
@@ -287,6 +406,7 @@ class PhoneFsService : Service() {
                     isTransitioning = false,
                     host = null,
                     port = _status.value.activePort,
+                    waitingTarget = null,
                     lastError = _status.value.lastError
                 )
                 withContext(Dispatchers.Main) {
@@ -298,6 +418,10 @@ class PhoneFsService : Service() {
 
     override fun onDestroy() {
         bootOverlay.remove()
+        unregisterNetworkWatcher()
+        networkSyncJob?.cancel()
+        networkSyncJob = null
+        activeConfig = null
         _status.update { it.copy(isTransitioning = true) }
         broadcastStatus(_status.value)
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
@@ -312,6 +436,7 @@ class PhoneFsService : Service() {
                     isTransitioning = false,
                     host = null,
                     port = _status.value.activePort,
+                    waitingTarget = null,
                     lastError = _status.value.lastError
                 )
                 serviceScope.cancel()
@@ -347,6 +472,7 @@ class PhoneFsService : Service() {
         isTransitioning: Boolean = false,
         host: String?,
         port: Int,
+        waitingTarget: String? = null,
         lastError: String?
     ) {
         val next = ServiceStatus(
@@ -354,6 +480,7 @@ class PhoneFsService : Service() {
             isTransitioning = isTransitioning,
             activeHost = host,
             activePort = port,
+            waitingTarget = waitingTarget,
             lastError = lastError
         )
         _status.value = next
@@ -431,7 +558,11 @@ class PhoneFsService : Service() {
         }
     }
 
-    private fun buildNotification(config: ServerListenConfig): Notification {
+    private fun buildNotification(
+        config: ServerListenConfig,
+        boundHosts: String?,
+        waitingTarget: String?
+    ): Notification {
         val openIntent = Intent(this, MainActivity::class.java)
         val pendingIntent = PendingIntent.getActivity(
             this,
@@ -446,14 +577,23 @@ class PhoneFsService : Service() {
             stopIntent,
             PendingIntent.FLAG_IMMUTABLE
         )
-        val endpoint = if (':' in config.host) {
-            "[${config.host}]:${config.port}"
-        } else {
-            "${config.host}:${config.port}"
+        val contentText = when {
+            waitingTarget != null -> getString(R.string.notification_waiting_target, waitingTarget, config.port)
+            !boundHosts.isNullOrBlank() -> {
+                val hosts = boundHosts.split(',').map { it.trim() }.filter { it.isNotEmpty() }
+                val endpoint = if (hosts.size == 1) {
+                    val single = hosts.first()
+                    if (':' in single) "[$single]:${config.port}" else "$single:${config.port}"
+                } else {
+                    "$boundHosts (port ${config.port})"
+                }
+                getString(R.string.notification_listening_on, endpoint)
+            }
+            else -> getString(R.string.notification_listening_on, "${config.host}:${config.port}")
         }
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setContentTitle(getString(R.string.app_name))
-            .setContentText("SSH server listening on $endpoint")
+            .setContentText(contentText)
             .setSmallIcon(R.drawable.ic_notification)
             .setContentIntent(pendingIntent)
             .addAction(0, getString(R.string.action_stop_server), stopPendingIntent)
@@ -466,6 +606,7 @@ class PhoneFsService : Service() {
         val isTransitioning: Boolean = false,
         val activeHost: String? = null,
         val activePort: Int = ListenAddressValidator.DEFAULT_PORT,
+        val waitingTarget: String? = null,
         val lastError: String? = null
     ) {
         fun toBundle(): Bundle = Bundle().apply {
@@ -473,6 +614,7 @@ class PhoneFsService : Service() {
             putBoolean(KEY_TRANSITIONING, isTransitioning)
             putString(KEY_ACTIVE_HOST, activeHost)
             putInt(KEY_ACTIVE_PORT, activePort)
+            putString(KEY_WAITING_TARGET, waitingTarget)
             putString(KEY_LAST_ERROR, lastError)
         }
 
@@ -481,6 +623,7 @@ class PhoneFsService : Service() {
             private const val KEY_TRANSITIONING = "is_transitioning"
             private const val KEY_ACTIVE_HOST = "active_host"
             private const val KEY_ACTIVE_PORT = "active_port"
+            private const val KEY_WAITING_TARGET = "waiting_target"
             private const val KEY_LAST_ERROR = "last_error"
 
             fun fromBundle(bundle: Bundle?): ServiceStatus {
@@ -490,6 +633,7 @@ class PhoneFsService : Service() {
                     isTransitioning = bundle.getBoolean(KEY_TRANSITIONING, false),
                     activeHost = bundle.getString(KEY_ACTIVE_HOST),
                     activePort = bundle.getInt(KEY_ACTIVE_PORT, ListenAddressValidator.DEFAULT_PORT),
+                    waitingTarget = bundle.getString(KEY_WAITING_TARGET),
                     lastError = bundle.getString(KEY_LAST_ERROR)
                 )
             }
@@ -517,6 +661,7 @@ class PhoneFsService : Service() {
         private const val NOTIFICATION_ID = 1001
         private const val BOOT_CHANNEL_ID = "phonefs_boot_channel"
         private const val BOOT_FAILURE_NOTIFICATION_ID = 1002
+        private const val NETWORK_SYNC_DEBOUNCE_MS = 100L
 
         private val _status = MutableStateFlow(ServiceStatus())
     }
