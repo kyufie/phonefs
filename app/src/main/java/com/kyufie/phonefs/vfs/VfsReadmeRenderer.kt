@@ -8,6 +8,7 @@ internal object VfsReadmeRenderer {
         VfsOperation.WATCH,
         VfsOperation.ACTION
     )
+    private val README_FORMAT = OutputFormats.Lines(OutputFormats.Line())
 
     fun generateReadmes(dir: DirectoryNode) {
         val entries = dir.entries()
@@ -24,21 +25,22 @@ internal object VfsReadmeRenderer {
 
         dir.put(
             README_NAME,
-            object : FileNode {
+            object : ReadableFileNode<List<String>> {
                 override val doc: String = "Directory documentation and node capabilities"
+                override val outputFormat: OutputFormat<List<String>> = README_FORMAT
 
-                override fun read(): String = render(dir)
+                override fun readValue(): List<String> = renderLines(dir)
             }
         )
     }
 
-    private fun render(dir: DirectoryNode): String {
+    private fun renderLines(dir: DirectoryNode): List<String> {
         val permissionsById = linkedMapOf<String, Pair<Int, VfsPermission>>()
         val actionNodes = mutableListOf<Pair<String, List<ActionArg>>>()
         val documented = dir.entries().mapNotNull { (name, child) ->
             if (name != README_NAME && child is FileNode) {
                 val citation = buildPermissionCitation(child, permissionsById)
-                if (VfsOperation.ACTION in child.capabilities && child.actionArgs.isNotEmpty()) {
+                if (child is ActionFileNode && VfsOperation.ACTION in child.capabilities && child.actionArgs.isNotEmpty()) {
                     actionNodes.add(name to child.actionArgs)
                 }
                 ReadmeEntry(name, formatCapabilities(child.capabilities), child.doc, citation)
@@ -47,31 +49,31 @@ internal object VfsReadmeRenderer {
             }
         }
 
-        if (documented.isEmpty()) return ""
+        if (documented.isEmpty()) return emptyList()
 
-        return buildString {
-            appendLine("Capabilities: r = read, w = write, o = watch, x = action")
+        return buildList {
+            add("Capabilities: r = read, w = write, o = watch, x = action")
             if (permissionsById.isNotEmpty()) {
-                appendLine("Permissions: [n:ops] = required permission for ops (see below)")
+                add("Permissions: [n:ops] = required permission for ops (see below)")
             }
-            appendLine()
+            add("")
             val maxLabelLength = documented.maxOf { it.name.length }
             for ((name, mode, doc, citation) in documented) {
                 val padding = " ".repeat(maxLabelLength - name.length + 2)
-                appendLine("$name$padding$mode  $doc$citation")
+                add("$name$padding$mode  $doc$citation")
             }
             if (permissionsById.isNotEmpty()) {
-                appendLine()
-                appendLine("Permissions:")
+                add("")
+                add("Permissions:")
                 for ((index, permission) in permissionsById.values) {
-                    appendLine("[$index] ${permission.id}: ${permission.description}")
+                    add("[$index] ${permission.id}: ${permission.description}")
                 }
             }
             if (actionNodes.isNotEmpty()) {
-                appendLine()
-                appendLine("Actions:")
+                add("")
+                add("Actions:")
                 for ((name, args) in actionNodes) {
-                    appendLine(name)
+                    add(name)
                     val rows = args.map { arg ->
                         val typeDesc = arg.type.describe()
                         val status = when {
@@ -88,7 +90,7 @@ internal object VfsReadmeRenderer {
                         val namePad = " ".repeat(maxNameLen - row.name.length + 2)
                         val typePad = " ".repeat(maxTypeLen - row.typeDesc.length + 2)
                         val statusPad = " ".repeat(maxStatusLen - row.status.length + 2)
-                        appendLine("  ${row.name}$namePad${row.typeDesc}$typePad${row.status}$statusPad${row.doc}")
+                        add("  ${row.name}$namePad${row.typeDesc}$typePad${row.status}$statusPad${row.doc}")
                     }
                 }
             }

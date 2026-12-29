@@ -24,16 +24,25 @@ import android.util.Size
 import androidx.annotation.RequiresPermission
 import com.kyufie.phonefs.vfs.ActionArg
 import com.kyufie.phonefs.vfs.ActionArgs
+import com.kyufie.phonefs.vfs.ActionFileNode
 import com.kyufie.phonefs.vfs.ActionOutput
 import com.kyufie.phonefs.vfs.ArgType
-import com.kyufie.phonefs.vfs.FileNode
+import com.kyufie.phonefs.vfs.OutputFormat
+import com.kyufie.phonefs.vfs.OutputFormats
+import com.kyufie.phonefs.vfs.ReadableFileNode
 import com.kyufie.phonefs.vfs.StaticFileNode
+import com.kyufie.phonefs.vfs.TextOutputFormat
+import com.kyufie.phonefs.vfs.UnsupportedReadableNode
+import com.kyufie.phonefs.vfs.UnsupportedWatchableNode
 import com.kyufie.phonefs.vfs.VfsDriver
 import com.kyufie.phonefs.vfs.VfsOperation
+import com.kyufie.phonefs.vfs.VfsPermission
 import com.kyufie.phonefs.vfs.VfsPermissions
 import com.kyufie.phonefs.vfs.VfsRegistry
-import com.kyufie.phonefs.vfs.WritableFileNode
 import com.kyufie.phonefs.vfs.ValueParsers
+import com.kyufie.phonefs.vfs.WatchableFileNode
+import com.kyufie.phonefs.vfs.WritableFileNode
+import com.kyufie.phonefs.vfs.subscribeStateChanges
 import java.io.ByteArrayOutputStream
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
@@ -541,8 +550,8 @@ class CameraProvider(private val source: CameraSource) : VfsDriver {
         val cameras = source.cameras()
         registry.registerFile(
             "/camera/present",
-            StaticFileNode(
-                content = "${cameras.isNotEmpty()}\n",
+            StaticFileNode.bool(
+                value = cameras.isNotEmpty(),
                 doc = "Whether any camera hardware is present (true/false)"
             )
         )
@@ -561,8 +570,8 @@ class CameraProvider(private val source: CameraSource) : VfsDriver {
             registry.registerDirectory(facingBase)
             registry.registerFile(
                 "$facingBase/present",
-                StaticFileNode(
-                    content = "${facingCameras.isNotEmpty()}\n",
+                StaticFileNode.bool(
+                    value = facingCameras.isNotEmpty(),
                     doc = "Whether a $facing camera is present (true/false)"
                 )
             )
@@ -575,52 +584,63 @@ class CameraProvider(private val source: CameraSource) : VfsDriver {
 
     private fun registerSlot(registry: VfsRegistry, base: String, info: CameraInfo?) {
         registry.registerDirectory(base)
-        fun protectedStatic(
-            content: String,
-            doc: String,
-            supported: Boolean = true
-        ) = object : FileNode {
-            override val doc = doc
-            override fun isSupported() = supported
-            override fun requiredPermissions(op: VfsOperation) = permission
-            override fun read() = content
+        fun <T> protectedStatic(
+            value: T?,
+            format: OutputFormat<T>,
+            doc: String
+        ) = if (value != null) {
+            StaticFileNode(value, format, doc = doc, permissions = permission)
+        } else {
+            UnsupportedReadableNode(format, doc = doc, permissions = permission)
         }
+
         registry.registerFile(
             "$base/id",
-            info?.let { protectedStatic("${it.id}\n", "Platform camera identifier") }
-                ?: protectedStatic("", "Platform camera identifier", false)
+            protectedStatic(info?.id, OutputFormats.Line(), "Platform camera identifier")
         )
         registry.registerFile(
             "$base/facing",
-            info?.let { protectedStatic("${it.facing}\n", "Camera facing (back, front, external)") }
-                ?: protectedStatic("", "Camera facing (back, front, external)", false)
+            protectedStatic(
+                info?.let { CameraFacing.fromWire(it.facing) },
+                FACING_FORMAT,
+                "Camera facing (back, front, external)"
+            )
         )
-        registry.registerFile("$base/available", object : FileNode {
-            override val doc = "Whether this camera is currently available (true/false)"
-            override val capabilities = setOf(VfsOperation.READ, VfsOperation.WATCH)
-            override fun isSupported() = info != null
-            override fun requiredPermissions(op: VfsOperation) = permission
-            override fun read() = "${info?.let { source.isAvailable(it.id) } ?: false}\n"
-            override fun subscribe(emit: (String) -> Unit): () -> Unit {
-                val camera = checkNotNull(info)
-                return source.watchAvailability(camera.id) { emit(read()) }
+        registry.registerFile(
+            "$base/available",
+            if (info != null) {
+                object : ReadableFileNode<Boolean>, WatchableFileNode<Boolean> {
+                    override val doc = "Whether this camera is currently available (true/false)"
+                    override val outputFormat = OutputFormats.Bool
+                    override fun requiredPermissions(op: VfsOperation) = permission
+                    override fun readValue() = source.isAvailable(info.id)
+                    override fun subscribe(emit: (Boolean) -> Unit): () -> Unit =
+                        subscribeStateChanges(
+                            read = ::readValue,
+                            format = OutputFormats.Bool,
+                            register = { onChanged -> source.watchAvailability(info.id, onChanged) },
+                            emit = emit
+                        )
+                }
+            } else {
+                UnsupportedWatchableNode(
+                    outputFormat = OutputFormats.Bool,
+                    doc = "Whether this camera is currently available (true/false)",
+                    permissions = permission
+                )
             }
-        })
+        )
         val supportedFormats = CameraFormat.entries.mapNotNull { format ->
             info?.resolutionsByFormat?.get(format)?.takeIf { it.isNotEmpty() }?.let { format to it }
         }
-        val formatsContent = supportedFormats.joinToString(
-            separator = "\n",
-            postfix = if (supportedFormats.isEmpty()) "" else "\n"
-        ) { (format, sizes) -> "${format.id}\t${sizes.joinToString(" ")}" }
         val formatsDoc =
             "Supported capture formats (${CameraFormat.entries.joinToString(", ") { it.id }}) and space-separated sizes (<width>x<height>) as TSV (format, resolutions)"
         registry.registerFile(
             "$base/formats",
             if (info != null && supportedFormats.isNotEmpty()) {
-                protectedStatic(formatsContent, formatsDoc)
+                StaticFileNode(supportedFormats, FORMATS_TABLE, doc = formatsDoc, permissions = permission)
             } else {
-                protectedStatic("", formatsDoc, false)
+                UnsupportedReadableNode(FORMATS_TABLE, doc = formatsDoc, permissions = permission)
             }
         )
         for (format in CameraFormat.entries) {
@@ -659,14 +679,11 @@ class CameraProvider(private val source: CameraSource) : VfsDriver {
                     )
                 }
             }
-            registry.registerFile("$base/capture_${format.id}", object : FileNode {
+            registry.registerFile("$base/capture_${format.id}", object : ActionFileNode {
                 override val doc = "Capture a still ${format.label} photo"
-                override val capabilities = setOf(VfsOperation.ACTION)
-                override val isBinary = true
                 override val actionArgs = args
                 override fun isSupported() = info != null && sizes.isNotEmpty()
                 override fun requiredPermissions(op: VfsOperation) = permission
-                override fun read() = throw UnsupportedOperationException()
                 override fun action(args: ActionArgs): ActionOutput = ActionOutput.Binary(
                     source.capture(
                         info!!.id,
@@ -694,43 +711,133 @@ class CameraProvider(private val source: CameraSource) : VfsDriver {
         val torch = unit?.let { source.flashSource() }
         registry.registerFile(
             "$base/present",
-            StaticFileNode(
-                content = "${unit != null}\n",
+            StaticFileNode.bool(
+                value = unit != null,
                 doc = "Whether this camera has a flash unit (true/false)"
             )
         )
-        registry.registerFile("$base/enabled", object : WritableFileNode<Boolean> {
-            override val doc = "Whether the torch is turned on (true/false)"
-            override val capabilities = setOf(VfsOperation.READ, VfsOperation.WRITE, VfsOperation.WATCH)
-            override fun isSupported() = unit != null
-            override fun requiredPermissions(op: VfsOperation) = permission
-            override fun read() = "${torch!!.getState(unit.id).enabled}\n"
-            override fun validateInput(content: String) = ValueParsers.boolean("enabled")(content)
-            override fun writeValue(value: Boolean) = torch!!.setEnabled(unit.id, value)
-            override fun subscribe(emit: (String) -> Unit) = torch!!.watchState(unit.id) { emit(read()) }
-        })
-        registry.registerFile("$base/available", object : FileNode {
-            override val doc = "Whether the torch is currently usable (true/false)"; override val capabilities = setOf(VfsOperation.READ, VfsOperation.WATCH)
-            override fun isSupported() = unit != null
-            override fun requiredPermissions(op: VfsOperation) = permission
-            override fun read() = "${torch!!.getState(unit.id).available}\n"
-            override fun subscribe(emit: (String) -> Unit) = torch!!.watchState(unit.id) { emit(read()) }
-        })
-        val adjustable = unit?.maxStrength?.let { it > 1 } == true
-        registry.registerFile("$base/strength", object : WritableFileNode<Int> {
-            override val doc = "Torch brightness level"; override val capabilities = setOf(VfsOperation.READ, VfsOperation.WRITE, VfsOperation.WATCH)
-            override fun isSupported() = adjustable
-            override fun requiredPermissions(op: VfsOperation) = permission
-            override fun read() = "${torch!!.getState(unit.id).strength}\n"
-            override fun validateInput(content: String) = ValueParsers.integer("strength", 0..(unit?.maxStrength ?: 0))(content)
-            override fun writeValue(value: Int) = torch!!.setStrength(unit.id, value)
-            override fun subscribe(emit: (String) -> Unit) = torch!!.watchState(unit.id) { emit(read()) }
-        })
-        registry.registerFile("$base/max_strength", object : FileNode {
-            override val doc = "Maximum supported torch brightness level"
-            override fun isSupported() = adjustable
-            override fun requiredPermissions(op: VfsOperation) = permission
-            override fun read() = "${unit!!.maxStrength}\n"
-        })
+        registry.registerFile(
+            "$base/enabled",
+            if (unit != null && torch != null) {
+                object : ReadableFileNode<Boolean>, WritableFileNode<Boolean>, WatchableFileNode<Boolean> {
+                    override val doc = "Whether the torch is turned on (true/false)"
+                    override val outputFormat = OutputFormats.Bool
+                    override fun requiredPermissions(op: VfsOperation) = permission
+                    override fun readValue() = torch.getState(unit.id).enabled
+                    override fun validateInput(content: String) = ValueParsers.boolean("enabled")(content)
+                    override fun writeValue(value: Boolean) = torch.setEnabled(unit.id, value)
+                    override fun subscribe(emit: (Boolean) -> Unit): () -> Unit =
+                        subscribeStateChanges(
+                            read = ::readValue,
+                            format = OutputFormats.Bool,
+                            register = { onChanged -> torch.watchState(unit.id, onChanged) },
+                            emit = emit
+                        )
+                }
+            } else {
+                unsupportedReadWriteWatchNode(
+                    outputFormat = OutputFormats.Bool,
+                    doc = "Whether the torch is turned on (true/false)",
+                    permissions = permission
+                )
+            }
+        )
+        registry.registerFile(
+            "$base/available",
+            if (unit != null && torch != null) {
+                object : ReadableFileNode<Boolean>, WatchableFileNode<Boolean> {
+                    override val doc = "Whether the torch is currently usable (true/false)"
+                    override val outputFormat = OutputFormats.Bool
+                    override fun requiredPermissions(op: VfsOperation) = permission
+                    override fun readValue() = torch.getState(unit.id).available
+                    override fun subscribe(emit: (Boolean) -> Unit): () -> Unit =
+                        subscribeStateChanges(
+                            read = ::readValue,
+                            format = OutputFormats.Bool,
+                            register = { onChanged -> torch.watchState(unit.id, onChanged) },
+                            emit = emit
+                        )
+                }
+            } else {
+                UnsupportedWatchableNode(
+                    outputFormat = OutputFormats.Bool,
+                    doc = "Whether the torch is currently usable (true/false)",
+                    permissions = permission
+                )
+            }
+        )
+        val adjustable = unit != null && torch != null && unit.maxStrength > 1
+        registry.registerFile(
+            "$base/strength",
+            if (unit != null && torch != null && unit.maxStrength > 1) {
+                object : ReadableFileNode<Int>, WritableFileNode<Int>, WatchableFileNode<Int> {
+                    override val doc = "Torch brightness level"
+                    override val outputFormat = OutputFormats.Integer
+                    override fun requiredPermissions(op: VfsOperation) = permission
+                    override fun readValue() = torch.getState(unit.id).strength
+                    override fun validateInput(content: String) = ValueParsers.integer("strength", 0..unit.maxStrength)(content)
+                    override fun writeValue(value: Int) = torch.setStrength(unit.id, value)
+                    override fun subscribe(emit: (Int) -> Unit): () -> Unit =
+                        subscribeStateChanges(
+                            read = ::readValue,
+                            format = OutputFormats.Integer,
+                            register = { onChanged -> torch.watchState(unit.id, onChanged) },
+                            emit = emit
+                        )
+                }
+            } else {
+                unsupportedReadWriteWatchNode(
+                    outputFormat = OutputFormats.Integer,
+                    doc = "Torch brightness level",
+                    permissions = permission
+                )
+            }
+        )
+        registry.registerFile(
+            "$base/max_strength",
+            if (unit != null && torch != null && unit.maxStrength > 1) {
+                StaticFileNode.int(unit.maxStrength, doc = "Maximum supported torch brightness level", permissions = permission)
+            } else {
+                UnsupportedReadableNode(OutputFormats.Integer, doc = "Maximum supported torch brightness level", permissions = permission)
+            }
+        )
+    }
+
+    private fun <T> unsupportedReadWriteWatchNode(
+        outputFormat: TextOutputFormat<T>,
+        doc: String,
+        permissions: Set<VfsPermission>
+    ) = object : ReadableFileNode<T>, WritableFileNode<T>, WatchableFileNode<T> {
+        override val doc = doc
+        override val outputFormat = outputFormat
+        override fun isSupported() = false
+        override fun requiredPermissions(op: VfsOperation) = permissions
+        override fun readValue(): T = throw com.kyufie.phonefs.vfs.VfsException.UnsupportedNodeException()
+        override fun validateInput(content: String): T = throw com.kyufie.phonefs.vfs.VfsException.UnsupportedNodeException()
+        override fun writeValue(value: T) = throw com.kyufie.phonefs.vfs.VfsException.UnsupportedNodeException()
+        override fun subscribe(emit: (T) -> Unit): () -> Unit = throw com.kyufie.phonefs.vfs.VfsException.UnsupportedNodeException()
+    }
+
+    private enum class CameraFacing(val wireName: String) {
+        BACK("back"),
+        FRONT("front"),
+        EXTERNAL("external");
+
+        companion object {
+            fun fromWire(value: String): CameraFacing =
+                entries.firstOrNull { it.wireName == value } ?: BACK
+        }
+    }
+
+    private companion object {
+        val FACING_FORMAT = OutputFormats.enumChoice(CameraFacing.entries) { it.wireName }
+        val FORMATS_TABLE = OutputFormats.Lines(
+            OutputFormats.Row<Pair<CameraFormat, List<String>>>(
+                listOf(
+                    OutputFormats.field("format", OutputFormats.enumChoice(CameraFormat.entries) { it.id }) { it.first },
+                    OutputFormats.field("resolutions", OutputFormats.Delimited(OutputFormats.Line(), separator = " ", emptyToken = null)) { it.second }
+                )
+            )
+        )
     }
 }

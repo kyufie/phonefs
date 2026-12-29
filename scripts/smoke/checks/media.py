@@ -18,10 +18,10 @@ def _check_layout(ctx: SmokeContext) -> None:
     ctx.assert_enum(ctx.read_node("/media/state"), _STATES, "/media/state")
     for name in ("duration_ms", "position_ms"):
         value = ctx.read_node(f"/media/{name}")
-        if value:
+        if value != "none":
             ctx.assert_int(value)
     speed = ctx.read_node("/media/speed")
-    if speed:
+    if speed != "none":
         ctx.assert_float(speed)
     for name in _WATCHABLE:
         ctx.assert_watch_bounded(f"/media/{name}")

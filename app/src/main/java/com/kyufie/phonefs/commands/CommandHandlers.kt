@@ -3,8 +3,9 @@ package com.kyufie.phonefs.commands
 import com.kyufie.phonefs.vfs.ActionOutput
 import com.kyufie.phonefs.vfs.NodeType
 import com.kyufie.phonefs.vfs.ProviderException
-import com.kyufie.phonefs.vfs.VirtualFileSystem
 import com.kyufie.phonefs.vfs.VfsException
+import com.kyufie.phonefs.vfs.VfsOutput
+import com.kyufie.phonefs.vfs.VirtualFileSystem
 import com.kyufie.phonefs.vfs.WatchStopReason
 import java.io.OutputStream
 import java.io.PrintWriter
@@ -64,19 +65,16 @@ internal class CommandHandlers(private val vfs: VirtualFileSystem) {
         var exitCode = 0
         for (path in args) {
             try {
-                if (vfs.isBinary(path, cwd)) {
-                    if (rawStdout == null) {
-                        stderr.println("Binary output requires a raw output stream")
-                        exitCode = 1
-                        continue
+                when (val output = vfs.read(path, cwd)) {
+                    is VfsOutput.Binary -> {
+                        if (!writeBinaryOutput(output.bytes, stdout, rawStdout, stderr)) {
+                            exitCode = 1
+                        }
                     }
-                    stdout.flush()
-                    rawStdout.write(vfs.readBytes(path, cwd))
-                    rawStdout.flush()
-                } else {
-                    val content = vfs.read(path, cwd)
-                    stdout.print(content)
-                    if (!content.endsWith("\n")) stdout.println()
+                    is VfsOutput.Text -> {
+                        stdout.print(output.text)
+                        if (!output.text.endsWith("\n")) stdout.println()
+                    }
                 }
             } catch (e: VfsException) {
                 stderr.println(e.message)
@@ -108,16 +106,28 @@ internal class CommandHandlers(private val vfs: VirtualFileSystem) {
         when (output) {
             is ActionOutput.Text -> if (output.text.isNotEmpty()) stdout.print(output.text)
             is ActionOutput.Binary -> {
-                if (rawStdout == null) {
-                    stderr.println("Binary output requires a raw output stream")
+                if (!writeBinaryOutput(output.bytes, stdout, rawStdout, stderr)) {
                     return CommandResult(1)
                 }
-                stdout.flush()
-                rawStdout.write(output.bytes)
-                rawStdout.flush()
             }
         }
         return CommandResult(0)
+    }
+
+    private fun writeBinaryOutput(
+        bytes: ByteArray,
+        stdout: PrintWriter,
+        rawStdout: OutputStream?,
+        stderr: PrintWriter
+    ): Boolean {
+        if (rawStdout == null) {
+            stderr.println("Binary output requires a raw output stream")
+            return false
+        }
+        stdout.flush()
+        rawStdout.write(bytes)
+        rawStdout.flush()
+        return true
     }
 
     fun handleWatch(

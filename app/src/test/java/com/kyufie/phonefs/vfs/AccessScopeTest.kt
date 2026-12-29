@@ -8,12 +8,17 @@ import org.junit.Test
 
 class AccessScopeTest {
 
-    private fun file(value: String) = object : WritableFileNode<String> {
+    private fun file(value: String) = object :
+        ReadableFileNode<String>,
+        WritableFileNode<String>,
+        WatchableFileNode<String>,
+        ActionFileNode {
         override val doc = "doc"
-        override val capabilities = VfsOperation.entries.toSet()
-        override fun read() = value
+        override val outputFormat = OutputFormats.Line()
+        override fun readValue() = value
         override fun validateInput(content: String) = content
         override fun writeValue(value: String) = Unit
+        override fun subscribe(emit: (String) -> Unit): () -> Unit = {}
         override fun action(args: ActionArgs): ActionOutput = ActionOutput.Text(value)
     }
 
@@ -43,7 +48,7 @@ class AccessScopeTest {
     @Test
     fun `grants cover whole segments and only their operations`() {
         val view = scoped("r:/camera")
-        assertEquals("photo", view.read("/camera/capture"))
+        assertEquals(VfsOutput.Text("photo\n"), view.read("/camera/capture"))
         assertDenied { view.read("/camera2/capture") }
         assertDenied { view.read("/camera/../battery/status") }
         assertDenied { view.write("/camera/capture", content = "1") }
@@ -53,7 +58,7 @@ class AccessScopeTest {
     @Test
     fun `grants add up`() {
         val view = scoped("r:/battery,w:/battery/capacity")
-        assertEquals("80", view.read("/battery/capacity"))
+        assertEquals(VfsOutput.Text("80\n"), view.read("/battery/capacity"))
         view.write("/battery/capacity", content = "1")
         assertDenied { view.write("/battery/status", content = "1") }
     }
@@ -73,6 +78,6 @@ class AccessScopeTest {
     @Test
     fun `unscoped view is unchanged`() {
         assertEquals(listOf("battery", "camera", "camera2"), vfs.list("/").map { it.name })
-        assertEquals("other", vfs.read("/camera2/capture"))
+        assertEquals(VfsOutput.Text("other\n"), vfs.read("/camera2/capture"))
     }
 }

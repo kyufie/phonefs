@@ -3,6 +3,7 @@ package com.kyufie.phonefs.providers
 import com.kyufie.phonefs.vfs.PermissionChecker
 import com.kyufie.phonefs.vfs.ProviderException
 import com.kyufie.phonefs.vfs.VfsException
+import com.kyufie.phonefs.vfs.VfsOutput
 import com.kyufie.phonefs.vfs.VirtualFileSystem
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
@@ -44,24 +45,27 @@ class MediaProviderTest {
     @Test
     fun readsSessionValues() {
         val vfs = vfs(FakeMediaSource(playing))
-        assertEquals("playing\n", vfs.read("/media/state"))
-        assertEquals("Line\\none\n", vfs.read("/media/title"))
-        assertEquals("200000\n", vfs.read("/media/duration_ms"))
-        assertEquals("1.5\n", vfs.read("/media/speed"))
+        assertEquals(VfsOutput.Text("playing\n"), vfs.read("/media/state"))
+        assertEquals(VfsOutput.Text("Line\\none\n"), vfs.read("/media/title"))
+        assertEquals(VfsOutput.Text("200000\n"), vfs.read("/media/duration_ms"))
+        assertEquals(VfsOutput.Text("1.5\n"), vfs.read("/media/speed"))
     }
 
     @Test
     fun escapesBackslashesAndControlCharacters() {
         val vfs = vfs(FakeMediaSource(playing.copy(title = "a\\b\t\u001b\u009b é")))
-        assertEquals("a\\\\b\\t\\x1b\\x9b é\n", vfs.read("/media/title"))
+        assertEquals(VfsOutput.Text("a\\\\b\\t\\x1b\\x9b é\n"), vfs.read("/media/title"))
     }
 
     @Test
-    fun readsEmptyValuesWithoutSession() {
+    fun readsEmptyAndNoneValuesWithoutSession() {
         val vfs = vfs(FakeMediaSource())
-        assertEquals("none\n", vfs.read("/media/state"))
-        for (name in listOf("title", "artist", "album", "app", "duration_ms", "position_ms", "speed")) {
-            assertEquals(name, "\n", vfs.read("/media/$name"))
+        assertEquals(VfsOutput.Text("none\n"), vfs.read("/media/state"))
+        for (name in listOf("title", "artist", "album", "app")) {
+            assertEquals(name, VfsOutput.Text("\n"), vfs.read("/media/$name"))
+        }
+        for (name in listOf("duration_ms", "position_ms", "speed")) {
+            assertEquals(name, VfsOutput.Text("none\n"), vfs.read("/media/$name"))
         }
     }
 

@@ -19,20 +19,64 @@ import android.telephony.TelephonyCallback
 import android.telephony.TelephonyManager
 import androidx.annotation.RequiresApi
 import androidx.core.content.ContextCompat
+import com.kyufie.phonefs.vfs.OutputFormats
 import com.kyufie.phonefs.vfs.VfsDriver
 import com.kyufie.phonefs.vfs.VfsPermissions
 import com.kyufie.phonefs.vfs.VfsRegistry
 import java.util.concurrent.Executor
 
+enum class CellularNetworkType(val wireName: String) {
+    NR("nr"),
+    LTE("lte"),
+    HSPA("hspa"),
+    UMTS("umts"),
+    EDGE("edge"),
+    GPRS("gprs"),
+    CDMA("cdma"),
+    EVDO("evdo"),
+    RTT_1X("1xrtt"),
+    NONE("none"),
+    UNKNOWN("unknown")
+}
+
+enum class CellularDataState(val wireName: String) {
+    CONNECTED("connected"),
+    CONNECTING("connecting"),
+    DISCONNECTED("disconnected"),
+    SUSPENDED("suspended"),
+    DISCONNECTING("disconnecting"),
+    UNKNOWN("unknown")
+}
+
+enum class CellularSimState(val wireName: String) {
+    READY("ready"),
+    ABSENT("absent"),
+    PIN_REQUIRED("pin_required"),
+    PUK_REQUIRED("puk_required"),
+    NETWORK_LOCKED("network_locked"),
+    NOT_READY("not_ready"),
+    PERM_DISABLED("perm_disabled"),
+    CARD_IO_ERROR("card_io_error"),
+    CARD_RESTRICTED("card_restricted"),
+    UNKNOWN("unknown")
+}
+
+enum class CellularCallState(val wireName: String) {
+    IDLE("idle"),
+    RINGING("ringing"),
+    OFFHOOK("offhook"),
+    UNKNOWN("unknown")
+}
+
 data class CellularSnapshot(
     val carrier: String?,
-    val networkType: String,
+    val networkType: CellularNetworkType,
     val dataEnabled: Boolean,
-    val dataState: String,
+    val dataState: CellularDataState,
     val signalLevel: Int?,
     val roaming: Boolean,
-    val simState: String,
-    val callState: String,
+    val simState: CellularSimState,
+    val callState: CellularCallState,
     val ipAddresses: List<String> = emptyList()
 )
 
@@ -76,7 +120,7 @@ class AndroidCellularSource(private val context: Context) : CellularSource {
     @SuppressLint("MissingPermission")
     @Suppress("DEPRECATION")
     override fun snapshot(slotIndex: Int?): CellularSnapshot {
-        val baseTm = telephonyManager ?: return emptySnapshot(simState = "unknown")
+        val baseTm = telephonyManager ?: return emptySnapshot(simState = CellularSimState.UNKNOWN)
         val tm = resolveTelephonyManager(baseTm, slotIndex)
             ?: return emptySnapshot(simState = mapSimState(readSlotSimState(baseTm, slotIndex)))
 
@@ -90,7 +134,7 @@ class AndroidCellularSource(private val context: Context) : CellularSource {
         val networkType = try {
             mapNetworkType(tm.dataNetworkType)
         } catch (_: SecurityException) {
-            "unknown"
+            CellularNetworkType.UNKNOWN
         }
         val dataEnabled = try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -112,7 +156,7 @@ class AndroidCellularSource(private val context: Context) : CellularSource {
         val callState = try {
             mapCallState(tm.callState)
         } catch (_: SecurityException) {
-            "unknown"
+            CellularCallState.UNKNOWN
         }
 
         val ipAddresses = if (slotIndex == null) {
@@ -291,73 +335,73 @@ class AndroidCellularSource(private val context: Context) : CellularSource {
         }
     }
 
-    private fun emptySnapshot(simState: String): CellularSnapshot {
+    private fun emptySnapshot(simState: CellularSimState): CellularSnapshot {
         return CellularSnapshot(
             carrier = null,
-            networkType = "none",
+            networkType = CellularNetworkType.NONE,
             dataEnabled = false,
-            dataState = "disconnected",
+            dataState = CellularDataState.DISCONNECTED,
             signalLevel = null,
             roaming = false,
             simState = simState,
-            callState = "idle"
+            callState = CellularCallState.IDLE
         )
     }
 
     @Suppress("DEPRECATION")
-    private fun mapNetworkType(type: Int): String {
+    private fun mapNetworkType(type: Int): CellularNetworkType {
         return when (type) {
-            TelephonyManager.NETWORK_TYPE_NR -> "nr"
-            TelephonyManager.NETWORK_TYPE_LTE -> "lte"
+            TelephonyManager.NETWORK_TYPE_NR -> CellularNetworkType.NR
+            TelephonyManager.NETWORK_TYPE_LTE -> CellularNetworkType.LTE
             TelephonyManager.NETWORK_TYPE_HSPAP,
             TelephonyManager.NETWORK_TYPE_HSPA,
             TelephonyManager.NETWORK_TYPE_HSDPA,
-            TelephonyManager.NETWORK_TYPE_HSUPA -> "hspa"
-            TelephonyManager.NETWORK_TYPE_UMTS -> "umts"
-            TelephonyManager.NETWORK_TYPE_EDGE -> "edge"
-            TelephonyManager.NETWORK_TYPE_GPRS -> "gprs"
-            TelephonyManager.NETWORK_TYPE_CDMA -> "cdma"
+            TelephonyManager.NETWORK_TYPE_HSUPA -> CellularNetworkType.HSPA
+            TelephonyManager.NETWORK_TYPE_UMTS -> CellularNetworkType.UMTS
+            TelephonyManager.NETWORK_TYPE_EDGE -> CellularNetworkType.EDGE
+            TelephonyManager.NETWORK_TYPE_GPRS -> CellularNetworkType.GPRS
+            TelephonyManager.NETWORK_TYPE_CDMA -> CellularNetworkType.CDMA
             TelephonyManager.NETWORK_TYPE_EVDO_0,
             TelephonyManager.NETWORK_TYPE_EVDO_A,
-            TelephonyManager.NETWORK_TYPE_EVDO_B -> "evdo"
-            TelephonyManager.NETWORK_TYPE_1xRTT -> "1xrtt"
-            TelephonyManager.NETWORK_TYPE_UNKNOWN -> "none"
-            else -> "unknown"
+            TelephonyManager.NETWORK_TYPE_EVDO_B -> CellularNetworkType.EVDO
+            TelephonyManager.NETWORK_TYPE_1xRTT -> CellularNetworkType.RTT_1X
+            TelephonyManager.NETWORK_TYPE_UNKNOWN -> CellularNetworkType.NONE
+            else -> CellularNetworkType.UNKNOWN
         }
     }
 
-    private fun mapDataState(state: Int): String {
+    private fun mapDataState(state: Int): CellularDataState {
         return when (state) {
-            TelephonyManager.DATA_CONNECTED -> "connected"
-            TelephonyManager.DATA_CONNECTING -> "connecting"
-            TelephonyManager.DATA_DISCONNECTED -> "disconnected"
-            TelephonyManager.DATA_SUSPENDED -> "suspended"
-            TelephonyManager.DATA_DISCONNECTING -> "disconnecting"
-            else -> "unknown"
+            TelephonyManager.DATA_CONNECTED -> CellularDataState.CONNECTED
+            TelephonyManager.DATA_CONNECTING -> CellularDataState.CONNECTING
+            TelephonyManager.DATA_DISCONNECTED -> CellularDataState.DISCONNECTED
+            TelephonyManager.DATA_SUSPENDED -> CellularDataState.SUSPENDED
+            TelephonyManager.DATA_DISCONNECTING -> CellularDataState.DISCONNECTING
+            else -> CellularDataState.UNKNOWN
         }
     }
 
-    private fun mapSimState(state: Int): String {
+    private fun mapSimState(state: Int): CellularSimState {
         return when (state) {
-            TelephonyManager.SIM_STATE_READY -> "ready"
-            TelephonyManager.SIM_STATE_ABSENT -> "absent"
-            TelephonyManager.SIM_STATE_PIN_REQUIRED -> "pin_required"
-            TelephonyManager.SIM_STATE_PUK_REQUIRED -> "puk_required"
-            TelephonyManager.SIM_STATE_NETWORK_LOCKED -> "network_locked"
-            TelephonyManager.SIM_STATE_NOT_READY -> "not_ready"
-            TelephonyManager.SIM_STATE_PERM_DISABLED -> "perm_disabled"
-            TelephonyManager.SIM_STATE_CARD_IO_ERROR -> "card_io_error"
-            TelephonyManager.SIM_STATE_CARD_RESTRICTED -> "card_restricted"
-            else -> "unknown"
+            TelephonyManager.SIM_STATE_READY -> CellularSimState.READY
+            TelephonyManager.SIM_STATE_ABSENT -> CellularSimState.ABSENT
+            TelephonyManager.SIM_STATE_PIN_REQUIRED -> CellularSimState.PIN_REQUIRED
+            TelephonyManager.SIM_STATE_PUK_REQUIRED -> CellularSimState.PUK_REQUIRED
+            TelephonyManager.SIM_STATE_NETWORK_LOCKED -> CellularSimState.NETWORK_LOCKED
+            TelephonyManager.SIM_STATE_NOT_READY -> CellularSimState.NOT_READY
+            TelephonyManager.SIM_STATE_PERM_DISABLED -> CellularSimState.PERM_DISABLED
+            TelephonyManager.SIM_STATE_CARD_IO_ERROR -> CellularSimState.CARD_IO_ERROR
+            TelephonyManager.SIM_STATE_CARD_RESTRICTED -> CellularSimState.CARD_RESTRICTED
+            else -> CellularSimState.UNKNOWN
         }
     }
 
-    private fun mapCallState(state: Int): String {
+    private fun mapCallState(state: Int): CellularCallState {
         return when (state) {
-            TelephonyManager.CALL_STATE_IDLE -> "idle"
-            TelephonyManager.CALL_STATE_RINGING -> "ringing"
-            TelephonyManager.CALL_STATE_OFFHOOK -> "offhook"
-            else -> "unknown"
+            TelephonyManager.CALL_STATE_IDLE -> CellularCallState.IDLE
+            TelephonyManager.CALL_STATE_RINGING -> CellularCallState.RINGING
+            TelephonyManager.CALL_STATE_OFFHOOK -> CellularCallState.OFFHOOK
+            else -> CellularCallState.UNKNOWN
         }
     }
 }
@@ -377,16 +421,18 @@ class CellularProvider(
             "/net/cellular/present",
             netNode(
                 doc = "Whether cellular telephony hardware is present (true/false)",
+                format = OutputFormats.Bool,
                 watchable = false
-            ) { "${source.isSupported()}\n" }
+            ) { source.isSupported() }
         )
         registry.registerFile(
             "/net/cellular/ip",
             netNode(
                 doc = "IP addresses assigned to the cellular network (space-separated, or none)",
+                format = IP_LIST_FORMAT,
                 supported = source::isSupported,
                 watcher = { onChanged -> source.watch(null, onChanged) }
-            ) { formatIpAddresses(source.snapshot(null).ipAddresses) }
+            ) { source.snapshot(null).ipAddresses }
         )
 
         registry.registerDirectory("/net/cellular/sim")
@@ -395,13 +441,13 @@ class CellularProvider(
             "/net/cellular/sim/present",
             netNode(
                 doc = "Whether at least one SIM card is present (true/false)",
+                format = OutputFormats.Bool,
                 watcher = { onChanged -> source.watch(null, onChanged) }
             ) {
-                val hasSim = source.isSupported() && (0 until slots).any { slot ->
+                source.isSupported() && (0 until slots).any { slot ->
                     val state = source.snapshot(slot).simState
-                    state != "absent" && state != "unknown"
+                    state != CellularSimState.ABSENT && state != CellularSimState.UNKNOWN
                 }
-                "$hasSim\n"
             }
         )
         registerSimDirectory(registry, "/net/cellular/sim/default", slotIndex = null)
@@ -426,79 +472,96 @@ class CellularProvider(
             "$basePath/carrier",
             netNode(
                 doc = "Registered cellular carrier name (or none)$slotPermNote",
+                format = OPTIONAL_LINE_FORMAT,
                 supported = source::isSupported,
                 permissions = slotPhoneStatePerm,
                 watcher = watchSlot
-            ) { "${source.snapshot(slotIndex).carrier ?: "none"}\n" }
+            ) { source.snapshot(slotIndex).carrier }
         )
 
         registry.registerFile(
             "$basePath/network_type",
             netNode(
                 doc = "Mobile data radio technology (nr, lte, hspa, umts, edge, gprs, cdma, evdo, 1xrtt, none, unknown). Requires phone state permission",
+                format = NETWORK_TYPE_FORMAT,
                 supported = source::isSupported,
                 permissions = phoneStatePerm,
                 watcher = watchSlot
-            ) { "${source.snapshot(slotIndex).networkType}\n" }
+            ) { source.snapshot(slotIndex).networkType }
         )
 
         registry.registerFile(
             "$basePath/data_enabled",
             netNode(
                 doc = "Whether mobile data is enabled in device settings (true/false). Requires phone state permission",
+                format = OutputFormats.Bool,
                 supported = source::isSupported,
                 permissions = phoneStatePerm,
                 watcher = watchSlot
-            ) { "${source.snapshot(slotIndex).dataEnabled}\n" }
+            ) { source.snapshot(slotIndex).dataEnabled }
         )
 
         registry.registerFile(
             "$basePath/data_state",
             netNode(
                 doc = "Cellular data connection state (connected, connecting, disconnected, suspended, disconnecting, unknown)$slotPermNote",
+                format = DATA_STATE_FORMAT,
                 supported = source::isSupported,
                 permissions = slotPhoneStatePerm,
                 watcher = watchSlot
-            ) { "${source.snapshot(slotIndex).dataState}\n" }
+            ) { source.snapshot(slotIndex).dataState }
         )
 
         registry.registerFile(
             "$basePath/signal_level",
             netNode(
                 doc = "Cellular signal strength level (0-4, or none)$slotPermNote",
+                format = OPTIONAL_INT_FORMAT,
                 supported = source::isSupported,
                 permissions = slotPhoneStatePerm,
                 watcher = watchSlot
-            ) { "${source.snapshot(slotIndex).signalLevel?.toString() ?: "none"}\n" }
+            ) { source.snapshot(slotIndex).signalLevel }
         )
 
         registry.registerFile(
             "$basePath/roaming",
             netNode(
                 doc = "Whether the device is roaming on a cellular network (true/false)$slotPermNote",
+                format = OutputFormats.Bool,
                 supported = source::isSupported,
                 permissions = slotPhoneStatePerm,
                 watcher = watchSlot
-            ) { "${source.snapshot(slotIndex).roaming}\n" }
+            ) { source.snapshot(slotIndex).roaming }
         )
 
         registry.registerFile(
             "$basePath/sim_state",
             netNode(
                 doc = "SIM card state (ready, absent, pin_required, puk_required, network_locked, not_ready, perm_disabled, card_io_error, card_restricted, unknown)",
+                format = SIM_STATE_FORMAT,
                 supported = source::isSupported,
                 watcher = watchSlot
-            ) { "${source.snapshot(slotIndex).simState}\n" }
+            ) { source.snapshot(slotIndex).simState }
         )
 
         registry.registerFile(
             "$basePath/call_state",
             netNode(
                 doc = "Cellular voice call state (idle, ringing, offhook, unknown). Requires phone state permission",
+                format = CALL_STATE_FORMAT,
                 supported = source::isSupported,
                 permissions = phoneStatePerm,
                 watcher = watchSlot
-            ) { "${source.snapshot(slotIndex).callState}\n" }
+            ) { source.snapshot(slotIndex).callState }
         )
+    }
+
+    private companion object {
+        val NETWORK_TYPE_FORMAT = OutputFormats.enumChoice(CellularNetworkType.entries) { it.wireName }
+        val DATA_STATE_FORMAT = OutputFormats.enumChoice(CellularDataState.entries) { it.wireName }
+        val SIM_STATE_FORMAT = OutputFormats.enumChoice(CellularSimState.entries) { it.wireName }
+        val CALL_STATE_FORMAT = OutputFormats.enumChoice(CellularCallState.entries) { it.wireName }
+        val OPTIONAL_LINE_FORMAT = OutputFormats.Optional(OutputFormats.Line(), absentToken = "none")
+        val OPTIONAL_INT_FORMAT = OutputFormats.Optional(OutputFormats.Integer, absentToken = "none")
     }
 }

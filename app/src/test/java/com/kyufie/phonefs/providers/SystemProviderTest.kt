@@ -2,6 +2,7 @@ package com.kyufie.phonefs.providers
 
 import com.kyufie.phonefs.vfs.NodeType
 import com.kyufie.phonefs.vfs.VfsException
+import com.kyufie.phonefs.vfs.VfsOutput
 import com.kyufie.phonefs.vfs.VirtualFileSystem
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -80,12 +81,12 @@ class SystemProviderTest {
             listOf("README", "android_version", "brand", "device", "manufacturer", "model", "sdk_int"),
             buildEntries
         )
-        assertEquals("Pixel 9\n", vfs.read("/system/build/model"))
-        assertEquals("Google\n", vfs.read("/system/build/manufacturer"))
-        assertEquals("google\n", vfs.read("/system/build/brand"))
-        assertEquals("tokay\n", vfs.read("/system/build/device"))
-        assertEquals("15\n", vfs.read("/system/build/android_version"))
-        assertEquals("35\n", vfs.read("/system/build/sdk_int"))
+        assertEquals(VfsOutput.Text("Pixel 9\n"), vfs.read("/system/build/model"))
+        assertEquals(VfsOutput.Text("Google\n"), vfs.read("/system/build/manufacturer"))
+        assertEquals(VfsOutput.Text("google\n"), vfs.read("/system/build/brand"))
+        assertEquals(VfsOutput.Text("tokay\n"), vfs.read("/system/build/device"))
+        assertEquals(VfsOutput.Text("15\n"), vfs.read("/system/build/android_version"))
+        assertEquals(VfsOutput.Text("35\n"), vfs.read("/system/build/sdk_int"))
     }
 
     @Test
@@ -93,11 +94,11 @@ class SystemProviderTest {
         val source = FakeSystemInfoSource()
         val vfs = VirtualFileSystem(listOf(SystemProvider(source)))
 
-        assertEquals("1234\n", vfs.read("/system/uptime"))
-        assertEquals("8000000000\n", vfs.read("/system/memory/total"))
-        assertEquals("3500000000\n", vfs.read("/system/memory/available"))
-        assertEquals("128000000000\n", vfs.read("/system/storage/total"))
-        assertEquals("64000000000\n", vfs.read("/system/storage/free"))
+        assertEquals(VfsOutput.Text("1234\n"), vfs.read("/system/uptime"))
+        assertEquals(VfsOutput.Text("8000000000\n"), vfs.read("/system/memory/total"))
+        assertEquals(VfsOutput.Text("3500000000\n"), vfs.read("/system/memory/available"))
+        assertEquals(VfsOutput.Text("128000000000\n"), vfs.read("/system/storage/total"))
+        assertEquals(VfsOutput.Text("64000000000\n"), vfs.read("/system/storage/free"))
 
         val memoryEntries = vfs.list("/system/memory").map { it.name }
         assertEquals(listOf("README", "available", "total"), memoryEntries)
@@ -111,9 +112,9 @@ class SystemProviderTest {
         source.memAvail = 1_000_000_000L
         source.storageFree = 32_000_000_000L
 
-        assertEquals("5678\n", vfs.read("/system/uptime"))
-        assertEquals("1000000000\n", vfs.read("/system/memory/available"))
-        assertEquals("32000000000\n", vfs.read("/system/storage/free"))
+        assertEquals(VfsOutput.Text("5678\n"), vfs.read("/system/uptime"))
+        assertEquals(VfsOutput.Text("1000000000\n"), vfs.read("/system/memory/available"))
+        assertEquals(VfsOutput.Text("32000000000\n"), vfs.read("/system/storage/free"))
     }
 
     @Test
@@ -127,10 +128,10 @@ class SystemProviderTest {
         val tzEntries = vfs.list("/system/timezone").map { it.name }
         assertEquals(listOf("README", "display_name", "id"), tzEntries)
 
-        assertEquals("Asia/Bangkok\n", vfs.read("/system/timezone/id"))
-        assertEquals("Indochina Time\n", vfs.read("/system/timezone/display_name"))
+        assertEquals(VfsOutput.Text("Asia/Bangkok\n"), vfs.read("/system/timezone/id"))
+        assertEquals(VfsOutput.Text("Indochina Time\n"), vfs.read("/system/timezone/display_name"))
 
-        val readme = vfs.read("/system/timezone/README")
+        val readme = (vfs.read("/system/timezone/README") as VfsOutput.Text).text
         assertTrue(readme.contains("display_name"))
     }
 

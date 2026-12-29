@@ -1,14 +1,18 @@
 package com.kyufie.phonefs.commands
 
-import com.kyufie.phonefs.vfs.FileNode
-import com.kyufie.phonefs.vfs.ActionOutput
 import com.kyufie.phonefs.vfs.ActionArg
+import com.kyufie.phonefs.vfs.ActionFileNode
+import com.kyufie.phonefs.vfs.ActionOutput
 import com.kyufie.phonefs.vfs.ArgType
-import com.kyufie.phonefs.vfs.VfsOperation
+import com.kyufie.phonefs.vfs.OutputFormats
+import com.kyufie.phonefs.vfs.ReadableFileNode
 import com.kyufie.phonefs.vfs.VfsDriver
+import com.kyufie.phonefs.vfs.VfsOutput
 import com.kyufie.phonefs.vfs.VfsRegistry
 import com.kyufie.phonefs.vfs.VirtualFileSystem
+import com.kyufie.phonefs.vfs.WatchMode
 import com.kyufie.phonefs.vfs.WatchStopReason
+import com.kyufie.phonefs.vfs.WatchableFileNode
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
@@ -19,26 +23,27 @@ import java.io.ByteArrayOutputStream
 
 class CommandRunnerTest {
 
-    private var brightness = "120\n"
+    private var brightness = "120"
 
     private val vfs = VirtualFileSystem(
         listOf(
             object : VfsDriver {
                 override fun register(registry: VfsRegistry) {
-                    registry.registerFile("/battery/capacity", object : FileNode {
+                    registry.registerFile("/battery/capacity", object : ReadableFileNode<Int>, WatchableFileNode<Int> {
                         override val doc = "Battery capacity"
-                        override val capabilities = setOf(com.kyufie.phonefs.vfs.VfsOperation.READ, com.kyufie.phonefs.vfs.VfsOperation.WATCH)
-                        override fun read(): String = "90\n"
-                        override fun subscribe(emit: (String) -> Unit): () -> Unit {
-                            emit("89\n")
-                            emit("88\n")
+                        override val outputFormat = OutputFormats.Integer
+                        override val watchMode = WatchMode.EVENT
+                        override fun readValue(): Int = 90
+                        override fun subscribe(emit: (Int) -> Unit): () -> Unit {
+                            emit(89)
+                            emit(88)
                             return {}
                         }
                     })
-                    registry.registerFile("/screen/brightness", object : com.kyufie.phonefs.vfs.WritableFileNode<String> {
+                    registry.registerFile("/screen/brightness", object : ReadableFileNode<String>, com.kyufie.phonefs.vfs.WritableFileNode<String> {
                         override val doc = "Screen brightness"
-                        override val capabilities = setOf(com.kyufie.phonefs.vfs.VfsOperation.READ, com.kyufie.phonefs.vfs.VfsOperation.WRITE)
-                        override fun read(): String = brightness
+                        override val outputFormat = OutputFormats.Line()
+                        override fun readValue(): String = brightness
                         override fun validateInput(content: String): String = content
                         override fun writeValue(value: String) { brightness = value }
                     })
@@ -236,12 +241,12 @@ class CommandRunnerTest {
         assertEquals(0, writeRes.exitCode)
         assertEquals("", writeOut)
         assertEquals("", writeErr)
-        assertEquals("200", vfs.read("/screen/brightness"))
+        assertEquals(VfsOutput.Text("200\n"), vfs.read("/screen/brightness"))
 
         val (relWriteRes, _, relWriteErr) = runCmd("write brightness 75", cwd = "/screen", isShell = true)
         assertEquals(0, relWriteRes.exitCode)
         assertEquals("", relWriteErr)
-        assertEquals("75", vfs.read("/screen/brightness"))
+        assertEquals(VfsOutput.Text("75\n"), vfs.read("/screen/brightness"))
 
         val (roRes, _, roErr) = runCmd("write /battery/capacity 50")
         assertEquals(1, roRes.exitCode)
@@ -251,7 +256,7 @@ class CommandRunnerTest {
         val (plainTextRes, _, plainTextErr) = runCmd("write /screen/brightness 80 > /screen/brightness")
         assertEquals(0, plainTextRes.exitCode)
         assertEquals("", plainTextErr)
-        assertEquals("80 > /screen/brightness", vfs.read("/screen/brightness"))
+        assertEquals(VfsOutput.Text("80 > /screen/brightness\n"), vfs.read("/screen/brightness"))
     }
 
     @Test
@@ -260,17 +265,13 @@ class CommandRunnerTest {
         var actionCalls = 0
         val binaryVfs = VirtualFileSystem(listOf(object : VfsDriver {
             override fun register(registry: VfsRegistry) {
-                registry.registerFile("/blob", object : FileNode {
+                registry.registerFile("/blob", object : ReadableFileNode<ByteArray> {
                     override val doc = "Binary data"
-                    override val capabilities = setOf(VfsOperation.READ)
-                    override val isBinary = true
-                    override fun read() = error("binary read must not be called")
-                    override fun readBytes() = expected
+                    override val outputFormat = OutputFormats.Binary
+                    override fun readValue() = expected
                 })
-                registry.registerFile("/capture", object : FileNode {
+                registry.registerFile("/capture", object : ActionFileNode {
                     override val doc = "Binary action"
-                    override val capabilities = setOf(VfsOperation.ACTION)
-                    override fun read() = error("not readable")
                     override fun action(args: com.kyufie.phonefs.vfs.ActionArgs): ActionOutput {
                         actionCalls++
                         return ActionOutput.Binary(expected)
@@ -310,15 +311,13 @@ class CommandRunnerTest {
     fun `action completion suggests unused named args and choice values`() {
         val actionVfs = VirtualFileSystem(listOf(object : VfsDriver {
             override fun register(registry: VfsRegistry) {
-                registry.registerFile("/device/run", object : FileNode {
+                registry.registerFile("/device/run", object : ActionFileNode {
                     override val doc = "Run a device action"
-                    override val capabilities = setOf(VfsOperation.ACTION)
                     override val actionArgs = listOf(
                         ActionArg("message", ArgType.Text(), required = true, doc = "Text"),
                         ActionArg("mode", ArgType.Choice(listOf("high", "low")), default = "low", doc = "Mode"),
                         ActionArg("enabled", ArgType.Bool, default = "false", doc = "Enabled")
                     )
-                    override fun read() = ""
                     override fun action(args: com.kyufie.phonefs.vfs.ActionArgs) = ActionOutput.Text("")
                 })
             }
@@ -337,10 +336,11 @@ class CommandRunnerTest {
                     override fun register(registry: VfsRegistry) {
                         registry.registerFile(
                             "/sensor/pressure/default/value",
-                            object : FileNode {
+                            object : ReadableFileNode<Double> {
                                 override val doc: String = "Ambient air pressure (hPa)"
+                                override val outputFormat = OutputFormats.DoubleDecimal
                                 override fun isSupported(): Boolean = false
-                                override fun read(): String = "1013.25\n"
+                                override fun readValue(): Double = 1013.25
                             }
                         )
                     }
@@ -390,13 +390,10 @@ class CommandRunnerTest {
                     override fun register(registry: VfsRegistry) {
                         registry.registerFile(
                             "/screen/brightness",
-                            object : com.kyufie.phonefs.vfs.WritableFileNode<String> {
+                            object : ReadableFileNode<Int>, com.kyufie.phonefs.vfs.WritableFileNode<Int> {
                                 override val doc = "Screen brightness"
-                                override val capabilities = setOf(
-                                    com.kyufie.phonefs.vfs.VfsOperation.READ,
-                                    com.kyufie.phonefs.vfs.VfsOperation.WRITE
-                                )
-                                private var value = "128\n"
+                                override val outputFormat = OutputFormats.Integer
+                                private var value = 128
 
                                 override fun requiredPermissions(
                                     op: com.kyufie.phonefs.vfs.VfsOperation
@@ -408,10 +405,10 @@ class CommandRunnerTest {
                                     }
                                 }
 
-                                override fun read(): String = value
+                                override fun readValue(): Int = value
 
-                                override fun validateInput(content: String): String = content
-                                override fun writeValue(value: String) { this.value = value }
+                                override fun validateInput(content: String): Int = content.trim().toInt()
+                                override fun writeValue(value: Int) { this.value = value }
                             }
                         )
                     }

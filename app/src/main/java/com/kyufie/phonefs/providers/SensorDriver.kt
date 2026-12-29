@@ -9,16 +9,22 @@ import android.os.Handler
 import android.os.HandlerThread
 import com.kyufie.phonefs.vfs.DirectoryNode
 import com.kyufie.phonefs.vfs.FileNode
+import com.kyufie.phonefs.vfs.OutputFormat
+import com.kyufie.phonefs.vfs.OutputFormats
+import com.kyufie.phonefs.vfs.ReadableFileNode
 import com.kyufie.phonefs.vfs.StaticFileNode
+import com.kyufie.phonefs.vfs.TextOutputFormat
+import com.kyufie.phonefs.vfs.UnsupportedReadableNode
+import com.kyufie.phonefs.vfs.UnsupportedWatchableNode
 import com.kyufie.phonefs.vfs.VfsDriver
 import com.kyufie.phonefs.vfs.VfsOperation
 import com.kyufie.phonefs.vfs.VfsPermission
 import com.kyufie.phonefs.vfs.VfsPermissions
 import com.kyufie.phonefs.vfs.VfsRegistry
+import com.kyufie.phonefs.vfs.WatchableFileNode
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException
-import java.util.concurrent.atomic.AtomicReference
 
 data class SensorSpec(
     val type: Int,
@@ -27,13 +33,9 @@ data class SensorSpec(
     val valueCount: Int = 1,
     val requiredPermissions: Set<VfsPermission> = emptySet()
 ) {
-    fun format(values: FloatArray): String {
+    fun extractValues(values: FloatArray): List<Float> {
         val count = minOf(valueCount, values.size)
-        return if (count <= 0) {
-            "\n"
-        } else {
-            (0 until count).joinToString(" ") { values[it].toString() } + "\n"
-        }
+        return List(count) { values[it] }
     }
 }
 
@@ -60,8 +62,8 @@ class SensorDriver(
             registry.registerDirectory(typeBase)
             registry.registerFile(
                 "$typeBase/present",
-                StaticFileNode(
-                    content = "${rawList.isNotEmpty()}\n",
+                StaticFileNode.bool(
+                    value = rawList.isNotEmpty(),
                     doc = "Whether a ${spec.dirName} sensor is present (true/false)"
                 )
             )
@@ -96,45 +98,42 @@ class SensorDriver(
     }
 
     private fun buildSensorDirectory(sensor: Sensor?, spec: SensorSpec): DirectoryNode {
-        val supported = { sensor != null }
-        fun metaNode(doc: String, value: (Sensor) -> Any): FileNode {
+        fun <T> metaNode(format: OutputFormat<T>, doc: String, value: (Sensor) -> T): FileNode {
             return if (sensor != null) {
-                StaticFileNode("${value(sensor)}\n", doc = doc)
+                StaticFileNode(value(sensor), format, doc = doc)
             } else {
-                StaticFileNode("", doc = doc, supported = supported)
+                UnsupportedReadableNode(format, doc = doc)
             }
         }
 
         val valueNode: FileNode = if (sensor != null) {
             SensorValueNode(sensor, spec)
         } else {
-            object : FileNode {
-                override val doc = spec.description
-                override val capabilities = setOf(VfsOperation.READ, VfsOperation.WATCH)
-                override fun isSupported() = false
-                override fun read() = ""
-            }
+            UnsupportedWatchableNode(
+                outputFormat = VALUE_FORMAT,
+                doc = spec.description,
+                permissions = spec.requiredPermissions
+            )
         }
 
         return DirectoryNode().apply {
             put("value", valueNode)
-            put("name", metaNode("Hardware sensor name") { it.name })
-            put("vendor", metaNode("Hardware sensor vendor") { it.vendor })
-            put("version", metaNode("Sensor driver version") { it.version })
-            put("max_range", metaNode("Maximum measurement range") { it.maximumRange })
-            put("resolution", metaNode("Smallest detectable change") { it.resolution })
-            put("wakeup", metaNode("Whether sensor is a wake-up sensor (true/false)") { it.isWakeUpSensor })
+            put("name", metaNode(OutputFormats.Line(), "Hardware sensor name") { it.name })
+            put("vendor", metaNode(OutputFormats.Line(), "Hardware sensor vendor") { it.vendor })
+            put("version", metaNode(OutputFormats.Integer, "Sensor driver version") { it.version })
+            put("max_range", metaNode(OutputFormats.FloatDecimal, "Maximum measurement range") { it.maximumRange })
+            put("resolution", metaNode(OutputFormats.FloatDecimal, "Smallest detectable change") { it.resolution })
+            put("wakeup", metaNode(OutputFormats.Bool, "Whether sensor is a wake-up sensor (true/false)") { it.isWakeUpSensor })
         }
     }
 
     private inner class SensorValueNode(
         private val sensor: Sensor,
         private val spec: SensorSpec
-    ) : FileNode {
+    ) : ReadableFileNode<List<Float>>, WatchableFileNode<List<Float>> {
 
         override val doc: String = spec.description
-
-        override val capabilities: Set<VfsOperation> = setOf(VfsOperation.READ, VfsOperation.WATCH)
+        override val outputFormat: TextOutputFormat<List<Float>> = VALUE_FORMAT
 
         override fun requiredPermissions(op: VfsOperation): Set<VfsPermission> =
             spec.requiredPermissions
@@ -142,12 +141,11 @@ class SensorDriver(
         @Volatile
         private var lastKnown: FloatArray? = null
 
-        override fun read(): String {
-            val values = readSample()
-            return spec.format(values)
+        override fun readValue(): List<Float> {
+            return spec.extractValues(readSample())
         }
 
-        override fun subscribe(emit: (String) -> Unit): () -> Unit {
+        override fun subscribe(emit: (List<Float>) -> Unit): () -> Unit {
             val stateLock = Any()
             var baseline: FloatArray? = lastKnown?.copyOf()
             val listener = object : SensorEventListener {
@@ -156,20 +154,20 @@ class SensorDriver(
                     val snapshot = raw.copyOf()
                     lastKnown = snapshot
 
-                    val formatted = synchronized(stateLock) {
+                    val next = synchronized(stateLock) {
                         val currentBaseline = baseline
                         if (currentBaseline == null) {
                             baseline = snapshot
                             null
                         } else if (!snapshot.contentEquals(currentBaseline)) {
                             baseline = snapshot
-                            spec.format(snapshot)
+                            spec.extractValues(snapshot)
                         } else {
                             null
                         }
                     }
-                    if (formatted != null) {
-                        emit(formatted)
+                    if (next != null) {
+                        emit(next)
                     }
                 }
 
@@ -223,6 +221,12 @@ class SensorDriver(
 
     companion object {
         private const val READ_TIMEOUT_MS = 2000L
+
+        private val VALUE_FORMAT = OutputFormats.Delimited(
+            itemFormat = OutputFormats.FloatDecimal,
+            separator = " ",
+            emptyToken = ""
+        )
 
         val DEFAULT_SPECS: List<SensorSpec> = listOf(
             SensorSpec(Sensor.TYPE_LIGHT, "light", "Ambient light illuminance (lux)", valueCount = 1),

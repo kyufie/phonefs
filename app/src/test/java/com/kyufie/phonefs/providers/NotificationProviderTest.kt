@@ -4,6 +4,7 @@ import com.kyufie.phonefs.commands.CommandRunner
 import com.kyufie.phonefs.vfs.PermissionChecker
 import com.kyufie.phonefs.vfs.ProviderException
 import com.kyufie.phonefs.vfs.VfsException
+import com.kyufie.phonefs.vfs.VfsOutput
 import com.kyufie.phonefs.vfs.VfsPermission
 import com.kyufie.phonefs.vfs.VfsPermissions
 import com.kyufie.phonefs.vfs.VirtualFileSystem
@@ -149,8 +150,10 @@ class NotificationProviderTest {
 
         val content = vfs.read("/notification/list")
         assertEquals(
-            "msg-1\tcom.chat\t1001\tfalse\tAlice\tHi\\tthere\\nHow are you?\n" +
-                "standalone-summary\tcom.mail\t1002\ttrue\tSyncing\t100%\n",
+            VfsOutput.Text(
+                "msg-1\tcom.chat\t1001\tfalse\tAlice\tHi\\tthere\\nHow are you?\n" +
+                    "standalone-summary\tcom.mail\t1002\ttrue\tSyncing\t100%\n"
+            ),
             content
         )
     }
@@ -158,7 +161,7 @@ class NotificationProviderTest {
     @Test
     fun `empty list returns empty string`() {
         val vfs = buildVfs(FakeNotificationSource())
-        assertEquals("", vfs.read("/notification/list"))
+        assertEquals(VfsOutput.Text(""), vfs.read("/notification/list"))
     }
 
     @Test
@@ -390,7 +393,7 @@ class NotificationProviderTest {
     @Test
     fun `README is generated with all notification nodes`() {
         val vfs = buildVfs(FakeNotificationSource())
-        val readme = vfs.read("/notification/README")
+        val readme = (vfs.read("/notification/README") as VfsOutput.Text).text
         assertTrue(readme.contains("list"))
         assertTrue(readme.contains("events"))
         assertTrue(readme.contains("dismiss"))

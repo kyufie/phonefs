@@ -10,6 +10,7 @@ internal object VfsWatchStreamer {
         once: Boolean,
         idleTimeoutMillis: Long?,
         durationMillis: Long?,
+        deduplicate: Boolean = false,
         onValue: (String) -> Unit,
         registerCancel: (() -> Unit) -> Unit,
         subscribe: (emit: (String) -> Unit) -> () -> Unit
@@ -21,6 +22,7 @@ internal object VfsWatchStreamer {
         var unsubscribe: (() -> Unit)? = null
         var cancelled = false
         var stopped = false
+        var lastQueued: String? = null
 
         val startNanos = System.nanoTime()
         val idleNanos = idleTimeoutMillis?.let { TimeUnit.MILLISECONDS.toNanos(it) }
@@ -48,7 +50,8 @@ internal object VfsWatchStreamer {
 
         val emit: (String) -> Unit = { value ->
             lock.withLock {
-                if (!stopped) {
+                if (!stopped && (!deduplicate || value != lastQueued)) {
+                    lastQueued = value
                     queue.addLast(value)
                     if (idleNanos != null) {
                         idleDeadlineNanos = System.nanoTime() + idleNanos

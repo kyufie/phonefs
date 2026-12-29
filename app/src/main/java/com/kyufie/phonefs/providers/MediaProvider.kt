@@ -3,17 +3,24 @@ package com.kyufie.phonefs.providers
 import android.content.Context
 import com.kyufie.phonefs.vfs.ActionArg
 import com.kyufie.phonefs.vfs.ActionArgs
+import com.kyufie.phonefs.vfs.ActionFileNode
 import com.kyufie.phonefs.vfs.ActionOutput
 import com.kyufie.phonefs.vfs.ArgType
 import com.kyufie.phonefs.vfs.FileNode
+import com.kyufie.phonefs.vfs.OutputFormat
+import com.kyufie.phonefs.vfs.OutputFormats
 import com.kyufie.phonefs.vfs.ProviderException
+import com.kyufie.phonefs.vfs.ReadableFileNode
+import com.kyufie.phonefs.vfs.TextOutputFormat
 import com.kyufie.phonefs.vfs.ValueParsers
 import com.kyufie.phonefs.vfs.VfsDriver
 import com.kyufie.phonefs.vfs.VfsOperation
 import com.kyufie.phonefs.vfs.VfsPermission
 import com.kyufie.phonefs.vfs.VfsPermissions
 import com.kyufie.phonefs.vfs.VfsRegistry
+import com.kyufie.phonefs.vfs.WatchableFileNode
 import com.kyufie.phonefs.vfs.WritableFileNode
+import com.kyufie.phonefs.vfs.subscribeStateChanges
 
 enum class MediaState(val wireName: String) {
     PLAYING("playing"),
@@ -82,41 +89,55 @@ class MediaProvider(
     override fun register(registry: VfsRegistry) {
         registry.registerFile(
             "/media/state",
-            watchableNode("Playback state (playing, paused, stopped, none)") {
-                (it?.state ?: MediaState.NONE).wireName
-            }
+            watchableNode(
+                doc = "Playback state (playing, paused, stopped, none)",
+                format = STATE_FORMAT
+            ) { it?.state ?: MediaState.NONE }
         )
-        registry.registerFile("/media/title", watchableNode("Track title, with backslashes and control characters escaped") { it?.title.escaped() })
-        registry.registerFile("/media/artist", watchableNode("Track artist, with backslashes and control characters escaped") { it?.artist.escaped() })
-        registry.registerFile("/media/album", watchableNode("Track album, with backslashes and control characters escaped") { it?.album.escaped() })
+        registry.registerFile(
+            "/media/title",
+            watchableNode(
+                doc = "Track title, with backslashes and control characters escaped",
+                format = OPTIONAL_ESCAPED_LINE
+            ) { it?.title }
+        )
+        registry.registerFile(
+            "/media/artist",
+            watchableNode(
+                doc = "Track artist, with backslashes and control characters escaped",
+                format = OPTIONAL_ESCAPED_LINE
+            ) { it?.artist }
+        )
+        registry.registerFile(
+            "/media/album",
+            watchableNode(
+                doc = "Track album, with backslashes and control characters escaped",
+                format = OPTIONAL_ESCAPED_LINE
+            ) { it?.album }
+        )
         registry.registerFile(
             "/media/app",
-            watchableNode("Package name of the media app") { it?.packageName.orEmpty() }
+            watchableNode(
+                doc = "Package name of the media app",
+                format = OPTIONAL_LINE
+            ) { it?.packageName }
         )
         registry.registerFile(
             "/media/duration_ms",
-            watchableNode("Track length in milliseconds of media time, empty if unknown") {
-                it?.durationMs?.toString().orEmpty()
-            }
+            watchableNode(
+                doc = "Track length in milliseconds of media time, or none if unknown",
+                format = OPTIONAL_LONG
+            ) { it?.durationMs }
         )
         registry.registerFile(
             "/media/speed",
-            watchableNode("Playback speed reported by the app (e.g. 1.0, 1.5)") {
-                it?.speed?.toString().orEmpty()
-            }
+            watchableNode(
+                doc = "Playback speed reported by the app (e.g. 1.0, 1.5), or none",
+                format = OPTIONAL_FLOAT
+            ) { it?.speed }
         )
         registry.registerFile("/media/position_ms", PositionNode())
         registry.registerFile("/media/control", ControlNode())
-    }
-
-    // escapeTsv leaves the C1 controls (U+0080..U+009F), which terminals may also interpret.
-    private fun String?.escaped(): String =
-        NotificationFormat.escapeTsv(orEmpty()).replace(C1_CONTROLS) {
-            "\\x" + it.value.single().code.toString(16)
-        }
-
-    private companion object {
-        val C1_CONTROLS = Regex("[\\u0080-\\u009F]")
     }
 
     private abstract class MediaNode(override val doc: String) : FileNode {
@@ -124,41 +145,31 @@ class MediaProvider(
             setOf(VfsPermissions.NOTIFICATION_LISTENER)
     }
 
-    private fun watchableNode(doc: String, value: (MediaSnapshot?) -> String): FileNode =
-        object : MediaNode(doc) {
-            override val capabilities = setOf(VfsOperation.READ, VfsOperation.WATCH)
+    private fun <T> watchableNode(
+        doc: String,
+        format: TextOutputFormat<T>,
+        selector: (MediaSnapshot?) -> T
+    ): FileNode {
+        val readCurrent = { selector(source.snapshot()) }
+        return object : MediaNode(doc), ReadableFileNode<T>, WatchableFileNode<T> {
+            override val outputFormat = format
 
-            override fun read(): String = "${value(source.snapshot())}\n"
+            override fun readValue(): T = readCurrent()
 
-            override fun subscribe(emit: (String) -> Unit): () -> Unit {
-                val lock = Any()
-                return synchronized(lock) {
-                    var lastEmitted: String? = null
-                    val unsubscribe = source.watch {
-                        synchronized(lock) {
-                            val current = read()
-                            if (current != lastEmitted) {
-                                lastEmitted = current
-                                emit(current)
-                            }
-                        }
-                    }
-                    lastEmitted = read()
-                    unsubscribe
-                }
-            }
+            override fun subscribe(emit: (T) -> Unit): () -> Unit =
+                subscribeStateChanges(readCurrent, format, source::watch, emit)
         }
+    }
 
     private inner class PositionNode :
-        MediaNode("Estimated position in milliseconds of media time. Write to seek"),
+        MediaNode("Estimated position in milliseconds of media time (or none). Write to seek"),
+        ReadableFileNode<Long?>,
         WritableFileNode<Int> {
 
-        override val capabilities = setOf(VfsOperation.READ, VfsOperation.WRITE)
+        override val outputFormat: OutputFormat<Long?> = OPTIONAL_LONG
 
-        override fun read(): String {
-            val position = source.snapshot()?.estimatedPositionMs(source.elapsedRealtimeMs())
-            return "${position?.toString().orEmpty()}\n"
-        }
+        override fun readValue(): Long? =
+            source.snapshot()?.estimatedPositionMs(source.elapsedRealtimeMs())
 
         override fun validateInput(content: String): Int =
             ValueParsers.integer("position", minimum = 0)(content)
@@ -178,8 +189,9 @@ class MediaProvider(
         }
     }
 
-    private inner class ControlNode : MediaNode("Control media playback") {
-        override val capabilities = setOf(VfsOperation.ACTION)
+    private inner class ControlNode :
+        MediaNode("Control media playback"),
+        ActionFileNode {
 
         override val actionArgs = listOf(
             ActionArg(
@@ -190,8 +202,6 @@ class MediaProvider(
             )
         )
 
-        override fun read(): String = throw UnsupportedOperationException("Media control is action-only")
-
         override fun action(args: ActionArgs): ActionOutput {
             val name = args.string("command")
             val command = MediaCommand.entries.first { it.wireName == name }
@@ -201,4 +211,12 @@ class MediaProvider(
     }
 
     private fun noSession() = ProviderException.InvalidValueException("No active media session")
+
+    private companion object {
+        val STATE_FORMAT = OutputFormats.enumChoice(MediaState.entries) { it.wireName }
+        val OPTIONAL_ESCAPED_LINE = OutputFormats.Optional(OutputFormats.EscapedLine, absentToken = "")
+        val OPTIONAL_LINE = OutputFormats.Optional(OutputFormats.Line(), absentToken = "")
+        val OPTIONAL_LONG = OutputFormats.Optional(OutputFormats.LongInteger, absentToken = "none")
+        val OPTIONAL_FLOAT = OutputFormats.Optional(OutputFormats.FloatDecimal, absentToken = "none")
+    }
 }

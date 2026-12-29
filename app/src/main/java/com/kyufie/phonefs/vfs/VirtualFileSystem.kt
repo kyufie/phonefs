@@ -141,34 +141,35 @@ class VirtualFileSystem private constructor(
 
     fun isBinary(rawPath: String, cwd: String = "/"): Boolean {
         val (path, node) = resolveSupportedFile(rawPath, cwd)
-        return withPath(path) { node.isBinary }
+        return withPath(path) {
+            node is TypedOutputNode<*> && node.outputFormat is OutputFormats.Binary
+        }
     }
 
     fun actionArgs(rawPath: String, cwd: String = "/"): List<ActionArg> {
         val (path, node) = resolveSupportedFile(rawPath, cwd)
-        if (VfsOperation.ACTION !in withPath(path) { node.capabilities }) {
+        if (VfsOperation.ACTION !in withPath(path) { node.capabilities } || node !is ActionFileNode) {
             throw VfsException.UnsupportedActionException().atPath(path)
         }
         checkPermissions(node, path, VfsOperation.ACTION)
         return withPath(path) { node.actionArgs }
     }
 
-    fun read(rawPath: String, cwd: String = "/"): String {
+    fun read(rawPath: String, cwd: String = "/"): VfsOutput {
         val (resolvedPath, node) = resolveSupportedFile(rawPath, cwd)
-        if (VfsOperation.READ !in withPath(resolvedPath) { node.capabilities }) {
+        if (VfsOperation.READ !in withPath(resolvedPath) { node.capabilities } || node !is ReadableFileNode<*>) {
             throw VfsException.UnsupportedReadException().atPath(resolvedPath)
         }
         checkPermissions(node, resolvedPath, VfsOperation.READ)
-        return withPath(resolvedPath) { node.read() }
+        return withPath(resolvedPath) { readFormatted(node) }
     }
 
-    fun readBytes(rawPath: String, cwd: String = "/"): ByteArray {
-        val (resolvedPath, node) = resolveSupportedFile(rawPath, cwd)
-        if (VfsOperation.READ !in withPath(resolvedPath) { node.capabilities }) {
-            throw VfsException.UnsupportedReadException().atPath(resolvedPath)
+    private fun <T> readFormatted(node: ReadableFileNode<T>): VfsOutput {
+        val value = node.readValue()
+        return when (val format = node.outputFormat) {
+            is OutputFormats.Binary -> VfsOutput.Binary(value as ByteArray)
+            is TextOutputFormat<T> -> VfsOutput.Text(format.format(value))
         }
-        checkPermissions(node, resolvedPath, VfsOperation.READ)
-        return withPath(resolvedPath) { node.readBytes() }
     }
 
     fun write(rawPath: String, cwd: String = "/", content: String) {
@@ -192,7 +193,7 @@ class VirtualFileSystem private constructor(
 
     fun action(rawPath: String, cwd: String = "/", rawArgs: List<String> = emptyList()): ActionOutput {
         val (resolvedPath, node) = resolveSupportedFile(rawPath, cwd)
-        if (VfsOperation.ACTION !in withPath(resolvedPath) { node.capabilities }) {
+        if (VfsOperation.ACTION !in withPath(resolvedPath) { node.capabilities } || node !is ActionFileNode) {
             throw VfsException.UnsupportedActionException().atPath(resolvedPath)
         }
         checkPermissions(node, resolvedPath, VfsOperation.ACTION)
@@ -221,18 +222,42 @@ class VirtualFileSystem private constructor(
         if (!withPath(resolvedPath) { node.isSupported() }) {
             throw VfsException.UnsupportedNodeException().atPath(resolvedPath)
         }
-        if (VfsOperation.WATCH !in withPath(resolvedPath) { node.capabilities }) {
+        if (VfsOperation.WATCH !in withPath(resolvedPath) { node.capabilities } || node !is WatchableFileNode<*>) {
             throw VfsException.UnsupportedWatchException().atPath(resolvedPath)
         }
         checkPermissions(node, resolvedPath, VfsOperation.WATCH)
-        return VfsWatchStreamer.stream(
+        return watchFormatted(
+            node = node,
+            resolvedPath = resolvedPath,
             once = once,
             idleTimeoutMillis = idleTimeoutMillis,
             durationMillis = durationMillis,
             onValue = onValue,
             registerCancel = registerCancel
+        )
+    }
+
+    private fun <T> watchFormatted(
+        node: WatchableFileNode<T>,
+        resolvedPath: String,
+        once: Boolean,
+        idleTimeoutMillis: Long?,
+        durationMillis: Long?,
+        onValue: (String) -> Unit,
+        registerCancel: (() -> Unit) -> Unit
+    ): WatchStopReason {
+        val format = node.outputFormat
+        return VfsWatchStreamer.stream(
+            once = once,
+            idleTimeoutMillis = idleTimeoutMillis,
+            durationMillis = durationMillis,
+            deduplicate = node.watchMode == WatchMode.STATE,
+            onValue = onValue,
+            registerCancel = registerCancel
         ) { emit ->
-            withPath(resolvedPath) { node.subscribe(emit) }
+            withPath(resolvedPath) {
+                node.subscribe { value -> emit(format.format(value)) }
+            }
         }
     }
 

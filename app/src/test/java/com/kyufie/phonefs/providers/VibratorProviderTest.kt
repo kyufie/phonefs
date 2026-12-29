@@ -4,6 +4,7 @@ import com.kyufie.phonefs.vfs.ActionOutput
 import com.kyufie.phonefs.vfs.ProviderException
 import com.kyufie.phonefs.vfs.VfsException
 import com.kyufie.phonefs.vfs.VfsOperation
+import com.kyufie.phonefs.vfs.VfsOutput
 import com.kyufie.phonefs.vfs.VirtualFileSystem
 import org.junit.Assert.*
 import org.junit.Test
@@ -39,10 +40,10 @@ class VibratorProviderTest {
         val v1 = VibratorInfo("1", hasAmplitudeControl = false)
         val vfs = VirtualFileSystem(listOf(VibratorProvider(FakeVibratorSource(default, listOf(v0, v1)))))
 
-        assertEquals("true\n", vfs.read("/vibrator/present"))
+        assertEquals(VfsOutput.Text("true\n"), vfs.read("/vibrator/present"))
         assertEquals(setOf("present", "default", "0", "1", "README"), vfs.list("/vibrator").map { it.name }.toSet())
-        assertEquals("true\n", vfs.read("/vibrator/default/has_amplitude_control"))
-        assertEquals("false\n", vfs.read("/vibrator/1/has_amplitude_control"))
+        assertEquals(VfsOutput.Text("true\n"), vfs.read("/vibrator/default/has_amplitude_control"))
+        assertEquals(VfsOutput.Text("false\n"), vfs.read("/vibrator/1/has_amplitude_control"))
         assertEquals(
             setOf("has_amplitude_control", "vibrate", "pattern", "cancel", "README"),
             vfs.list("/vibrator/default").map { it.name }.toSet()
@@ -107,7 +108,7 @@ class VibratorProviderTest {
     fun `absent vibrator keeps default slot discoverable and unsupported`() {
         val vfs = VirtualFileSystem(listOf(VibratorProvider(FakeVibratorSource(null, emptyList()))))
 
-        assertEquals("false\n", vfs.read("/vibrator/present"))
+        assertEquals(VfsOutput.Text("false\n"), vfs.read("/vibrator/present"))
         assertEquals(setOf("present", "default", "README"), vfs.list("/vibrator").map { it.name }.toSet())
 
         val entries = vfs.list("/vibrator/default").associateBy { it.name }

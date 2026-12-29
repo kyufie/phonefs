@@ -7,13 +7,14 @@ import android.os.Vibrator
 import android.os.VibratorManager
 import com.kyufie.phonefs.vfs.ActionArg
 import com.kyufie.phonefs.vfs.ActionArgs
+import com.kyufie.phonefs.vfs.ActionFileNode
 import com.kyufie.phonefs.vfs.ActionOutput
 import com.kyufie.phonefs.vfs.ArgType
-import com.kyufie.phonefs.vfs.FileNode
+import com.kyufie.phonefs.vfs.OutputFormats
 import com.kyufie.phonefs.vfs.ProviderException
 import com.kyufie.phonefs.vfs.StaticFileNode
+import com.kyufie.phonefs.vfs.UnsupportedReadableNode
 import com.kyufie.phonefs.vfs.VfsDriver
-import com.kyufie.phonefs.vfs.VfsOperation
 import com.kyufie.phonefs.vfs.VfsRegistry
 
 data class VibratorInfo(
@@ -130,8 +131,8 @@ class VibratorProvider(private val source: VibratorSource) : VfsDriver {
         registry.registerDirectory("/vibrator")
         registry.registerFile(
             "/vibrator/present",
-            StaticFileNode(
-                content = "${source.defaultVibrator() != null}\n",
+            StaticFileNode.bool(
+                value = source.defaultVibrator() != null,
                 doc = "Whether vibrator hardware is present (true/false)"
             )
         )
@@ -149,15 +150,20 @@ class VibratorProvider(private val source: VibratorSource) : VfsDriver {
 
         registry.registerFile(
             "$base/has_amplitude_control",
-            StaticFileNode(
-                content = info?.let { "${it.hasAmplitudeControl}\n" } ?: "",
-                doc = "Whether this vibrator supports amplitude control (true/false)",
-                supported = supported
-            )
+            if (info != null) {
+                StaticFileNode.bool(
+                    value = info.hasAmplitudeControl,
+                    doc = "Whether this vibrator supports amplitude control (true/false)"
+                )
+            } else {
+                UnsupportedReadableNode(
+                    outputFormat = OutputFormats.Bool,
+                    doc = "Whether this vibrator supports amplitude control (true/false)"
+                )
+            }
         )
-        registry.registerFile("$base/vibrate", object : FileNode {
+        registry.registerFile("$base/vibrate", object : ActionFileNode {
             override val doc = "Trigger a one-shot vibration, preempting any active vibration"
-            override val capabilities = setOf(VfsOperation.ACTION)
             override val actionArgs = listOf(
                 ActionArg(
                     name = "duration_ms",
@@ -174,7 +180,6 @@ class VibratorProvider(private val source: VibratorSource) : VfsDriver {
             )
 
             override fun isSupported() = supported()
-            override fun read(): String = throw UnsupportedOperationException("Vibrate node is action-only")
             override fun action(args: ActionArgs): ActionOutput {
                 val target = checkNotNull(info)
                 val durationMs = args.int("duration_ms").toLong()
@@ -189,9 +194,8 @@ class VibratorProvider(private val source: VibratorSource) : VfsDriver {
             }
         })
 
-        registry.registerFile("$base/pattern", object : FileNode {
+        registry.registerFile("$base/pattern", object : ActionFileNode {
             override val doc = "Trigger a waveform vibration pattern, preempting any active vibration"
-            override val capabilities = setOf(VfsOperation.ACTION)
             override val actionArgs = listOf(
                 ActionArg(
                     name = "timings_ms",
@@ -215,7 +219,6 @@ class VibratorProvider(private val source: VibratorSource) : VfsDriver {
             )
 
             override fun isSupported() = supported()
-            override fun read(): String = throw UnsupportedOperationException("Pattern node is action-only")
             override fun action(args: ActionArgs): ActionOutput {
                 val target = checkNotNull(info)
                 val timings = parseTimings(args.string("timings_ms"))
@@ -238,12 +241,10 @@ class VibratorProvider(private val source: VibratorSource) : VfsDriver {
             }
         })
 
-        registry.registerFile("$base/cancel", object : FileNode {
+        registry.registerFile("$base/cancel", object : ActionFileNode {
             override val doc = "Stop any ongoing vibration on this vibrator"
-            override val capabilities = setOf(VfsOperation.ACTION)
 
             override fun isSupported() = supported()
-            override fun read(): String = throw UnsupportedOperationException("Cancel node is action-only")
             override fun action(args: ActionArgs): ActionOutput {
                 source.cancel(slot)
                 return ActionOutput.Text("ok\n")

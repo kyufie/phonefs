@@ -10,11 +10,15 @@ import android.os.Environment
 import android.os.StatFs
 import android.os.SystemClock
 import androidx.core.content.ContextCompat
-import com.kyufie.phonefs.vfs.FileNode
+import com.kyufie.phonefs.vfs.OutputFormat
+import com.kyufie.phonefs.vfs.OutputFormats
+import com.kyufie.phonefs.vfs.ReadableFileNode
 import com.kyufie.phonefs.vfs.StaticFileNode
+import com.kyufie.phonefs.vfs.TextOutputFormat
 import com.kyufie.phonefs.vfs.VfsDriver
-import com.kyufie.phonefs.vfs.VfsOperation
 import com.kyufie.phonefs.vfs.VfsRegistry
+import com.kyufie.phonefs.vfs.WatchableFileNode
+import com.kyufie.phonefs.vfs.subscribeStateChanges
 import java.util.TimeZone
 
 data class SystemBuildInfo(
@@ -128,44 +132,49 @@ class SystemProvider(
 
         registry.registerDirectory("/system/build")
         val build = source.buildInfo()
-        registerStatic(registry, "/system/build/model", build.model, "Device model name")
-        registerStatic(registry, "/system/build/manufacturer", build.manufacturer, "Device manufacturer")
-        registerStatic(registry, "/system/build/brand", build.brand, "Consumer-visible device brand")
-        registerStatic(registry, "/system/build/device", build.device, "Industrial design / hardware device name")
-        registerStatic(registry, "/system/build/android_version", build.androidVersion, "Android OS release version")
-        registerStatic(registry, "/system/build/sdk_int", build.sdkInt.toString(), "Android API level")
+        registry.registerFile("/system/build/model", StaticFileNode.line(build.model, doc = "Device model name"))
+        registry.registerFile("/system/build/manufacturer", StaticFileNode.line(build.manufacturer, doc = "Device manufacturer"))
+        registry.registerFile("/system/build/brand", StaticFileNode.line(build.brand, doc = "Consumer-visible device brand"))
+        registry.registerFile("/system/build/device", StaticFileNode.line(build.device, doc = "Industrial design / hardware device name"))
+        registry.registerFile("/system/build/android_version", StaticFileNode.line(build.androidVersion, doc = "Android OS release version"))
+        registry.registerFile("/system/build/sdk_int", StaticFileNode.int(build.sdkInt, doc = "Android API level"))
 
         registerPolled(
             registry,
             "/system/uptime",
+            OutputFormats.LongInteger,
             "System uptime since boot including deep sleep in seconds"
-        ) { "${source.uptimeSeconds()}\n" }
+        ) { source.uptimeSeconds() }
 
         registry.registerDirectory("/system/memory")
         registerPolled(
             registry,
             "/system/memory/total",
+            OutputFormats.LongInteger,
             "Total device RAM in bytes"
-        ) { "${source.memorySnapshot().totalBytes}\n" }
+        ) { source.memorySnapshot().totalBytes }
 
         registerPolled(
             registry,
             "/system/memory/available",
+            OutputFormats.LongInteger,
             "Available device RAM in bytes"
-        ) { "${source.memorySnapshot().availableBytes}\n" }
+        ) { source.memorySnapshot().availableBytes }
 
         registry.registerDirectory("/system/storage")
         registerPolled(
             registry,
             "/system/storage/total",
+            OutputFormats.LongInteger,
             "Total internal data storage in bytes"
-        ) { "${source.storageSnapshot().totalBytes}\n" }
+        ) { source.storageSnapshot().totalBytes }
 
         registerPolled(
             registry,
             "/system/storage/free",
+            OutputFormats.LongInteger,
             "Available internal data storage in bytes"
-        ) { "${source.storageSnapshot().availableBytes}\n" }
+        ) { source.storageSnapshot().availableBytes }
 
         registry.registerDirectory("/system/timezone")
         registerWatchableTimezone(
@@ -180,20 +189,18 @@ class SystemProvider(
         ) { it.displayName }
     }
 
-    private fun registerStatic(registry: VfsRegistry, path: String, value: String, doc: String) {
-        registry.registerFile(path, StaticFileNode("$value\n", doc = doc))
-    }
-
-    private fun registerPolled(
+    private fun <T> registerPolled(
         registry: VfsRegistry,
         path: String,
+        format: OutputFormat<T>,
         doc: String,
-        reader: () -> String
+        reader: () -> T
     ) {
-        val node = object : FileNode {
+        val node = object : ReadableFileNode<T> {
             override val doc: String = doc
+            override val outputFormat: OutputFormat<T> = format
 
-            override fun read(): String = reader()
+            override fun readValue(): T = reader()
         }
         registry.registerFile(path, node)
     }
@@ -204,36 +211,16 @@ class SystemProvider(
         doc: String,
         reader: (TimezoneSnapshot) -> String
     ) {
-        val readCurrent = { "${reader(source.timezoneSnapshot())}\n" }
-        val node = object : FileNode {
+        val format = OutputFormats.Line()
+        val readCurrent = { reader(source.timezoneSnapshot()) }
+        val node = object : ReadableFileNode<String>, WatchableFileNode<String> {
             override val doc: String = doc
+            override val outputFormat: TextOutputFormat<String> = format
 
-            override val capabilities: Set<VfsOperation> = setOf(VfsOperation.READ, VfsOperation.WATCH)
+            override fun readValue(): String = readCurrent()
 
-            override fun read(): String = readCurrent()
-
-            override fun subscribe(emit: (String) -> Unit): () -> Unit {
-                val stateLock = Any()
-                var lastEmitted: String? = null
-                return synchronized(stateLock) {
-                    val unsub = source.watchTimezone {
-                        val toEmit = synchronized(stateLock) {
-                            val current = readCurrent()
-                            if (lastEmitted != null && current != lastEmitted) {
-                                lastEmitted = current
-                                current
-                            } else {
-                                null
-                            }
-                        }
-                        if (toEmit != null) {
-                            emit(toEmit)
-                        }
-                    }
-                    lastEmitted = readCurrent()
-                    unsub
-                }
-            }
+            override fun subscribe(emit: (String) -> Unit): () -> Unit =
+                subscribeStateChanges(readCurrent, format, source::watchTimezone, emit)
         }
         registry.registerFile(path, node)
     }

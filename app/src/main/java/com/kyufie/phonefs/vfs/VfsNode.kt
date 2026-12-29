@@ -69,38 +69,79 @@ interface FileNode : VfsNode {
     val doc: String
 
     val capabilities: Set<VfsOperation>
-        get() = setOf(VfsOperation.READ)
-
-    val watchMode: WatchMode
-        get() = WatchMode.STATE
-
-    val isBinary: Boolean
-        get() = false
-
-    val actionArgs: List<ActionArg>
-        get() = emptyList()
-
-    fun read(): String
-
-    fun readBytes(): ByteArray = read().toByteArray(Charsets.UTF_8)
-
-    fun subscribe(emit: (String) -> Unit): () -> Unit {
-        throw UnsupportedOperationException("Watch is not supported")
-    }
-
-    fun action(args: ActionArgs): ActionOutput {
-        throw UnsupportedOperationException("Action is not supported")
-    }
+        get() = buildSet {
+            if (this@FileNode is ReadableFileNode<*>) add(VfsOperation.READ)
+            if (this@FileNode is WritableFileNode<*>) add(VfsOperation.WRITE)
+            if (this@FileNode is WatchableFileNode<*>) add(VfsOperation.WATCH)
+            if (this@FileNode is ActionFileNode) add(VfsOperation.ACTION)
+        }
 
     fun isSupported(): Boolean = true
 
     fun requiredPermissions(op: VfsOperation): Set<VfsPermission> = emptySet()
 }
 
+/** Common base for file nodes that declare a typed [OutputFormat]. */
+interface TypedOutputNode<T> : FileNode {
+    val outputFormat: OutputFormat<T>
+}
+
+/** A readable file node constrained to produce values of type [T] matching [outputFormat]. */
+interface ReadableFileNode<T> : TypedOutputNode<T> {
+    fun readValue(): T
+}
+
+/** A watchable file node emitting values of type [T] formatted via [outputFormat]. */
+interface WatchableFileNode<T> : TypedOutputNode<T> {
+    override val outputFormat: TextOutputFormat<T>
+
+    val watchMode: WatchMode
+        get() = WatchMode.STATE
+
+    fun subscribe(emit: (T) -> Unit): () -> Unit
+}
+
 /** A writable node whose input is parsed before its side effect is applied. */
 interface WritableFileNode<T> : FileNode {
     fun validateInput(content: String): T
     fun writeValue(value: T)
+}
+
+/** An actionable file node declaring its arguments and returning an [ActionOutput]. */
+interface ActionFileNode : FileNode {
+    val actionArgs: List<ActionArg>
+        get() = emptyList()
+
+    fun action(args: ActionArgs): ActionOutput
+}
+
+/**
+ * Helper for [WatchMode.STATE] nodes backed by an invalidation callback: captures the baseline
+ * formatted value before registering, then emits only when the formatted value changes.
+ */
+fun <T> subscribeStateChanges(
+    read: () -> T,
+    format: TextOutputFormat<T>,
+    register: (() -> Unit) -> () -> Unit,
+    emit: (T) -> Unit
+): () -> Unit {
+    val stateLock = Any()
+    var lastFormatted = format.format(read())
+    return register {
+        val current = read()
+        val formatted = format.format(current)
+        val changed = synchronized(stateLock) {
+            if (formatted != lastFormatted) {
+                lastFormatted = formatted
+                true
+            } else {
+                false
+            }
+        }
+        if (changed) {
+            emit(current)
+        }
+    }
 }
 
 /** Parsers for written values, throwing [ProviderException.InvalidValueException] on bad input. */
@@ -156,14 +197,92 @@ object ValueParsers {
     }
 }
 
-class StaticFileNode(
-    private val content: String,
+class StaticFileNode<T>(
+    private val value: T,
+    override val outputFormat: OutputFormat<T>,
     override val doc: String,
-    private val supported: () -> Boolean = { true }
-) : FileNode {
-    override fun read(): String = content
+    private val supported: () -> Boolean = { true },
+    private val permissions: Set<VfsPermission> = emptySet()
+) : ReadableFileNode<T> {
+    override fun readValue(): T = value
 
     override fun isSupported(): Boolean = supported()
+
+    override fun requiredPermissions(op: VfsOperation): Set<VfsPermission> = permissions
+
+    companion object {
+        fun bool(
+            value: Boolean,
+            doc: String,
+            supported: () -> Boolean = { true },
+            permissions: Set<VfsPermission> = emptySet()
+        ) = StaticFileNode(value, OutputFormats.Bool, doc, supported, permissions)
+
+        fun line(
+            value: String,
+            doc: String,
+            supported: () -> Boolean = { true },
+            permissions: Set<VfsPermission> = emptySet()
+        ) = StaticFileNode(value, OutputFormats.Line(), doc, supported, permissions)
+
+        fun int(
+            value: Int,
+            doc: String,
+            supported: () -> Boolean = { true },
+            permissions: Set<VfsPermission> = emptySet()
+        ) = StaticFileNode(value, OutputFormats.Integer, doc, supported, permissions)
+
+        fun float(
+            value: Float,
+            doc: String,
+            supported: () -> Boolean = { true },
+            permissions: Set<VfsPermission> = emptySet()
+        ) = StaticFileNode(value, OutputFormats.FloatDecimal, doc, supported, permissions)
+    }
+}
+
+/**
+ * Placeholder for an unsupported readable node (`isSupported() == false`) that preserves its
+ * declared [outputFormat] and capabilities without inventing a dummy [T] value.
+ */
+class UnsupportedReadableNode<T>(
+    override val outputFormat: OutputFormat<T>,
+    override val doc: String,
+    private val permissions: Set<VfsPermission> = emptySet()
+) : ReadableFileNode<T> {
+    override fun isSupported(): Boolean = false
+    override fun requiredPermissions(op: VfsOperation): Set<VfsPermission> = permissions
+    override fun readValue(): T = throw VfsException.UnsupportedNodeException()
+}
+
+/**
+ * Placeholder for an unsupported read+watch node (`isSupported() == false`) that preserves its
+ * declared [outputFormat] and capabilities without inventing a dummy [T] value.
+ */
+class UnsupportedWatchableNode<T>(
+    override val outputFormat: TextOutputFormat<T>,
+    override val doc: String,
+    override val watchMode: WatchMode = WatchMode.STATE,
+    private val permissions: Set<VfsPermission> = emptySet()
+) : ReadableFileNode<T>, WatchableFileNode<T> {
+    override fun isSupported(): Boolean = false
+    override fun requiredPermissions(op: VfsOperation): Set<VfsPermission> = permissions
+    override fun readValue(): T = throw VfsException.UnsupportedNodeException()
+    override fun subscribe(emit: (T) -> Unit): () -> Unit = throw VfsException.UnsupportedNodeException()
+}
+
+/**
+ * Placeholder for an unsupported watch-only node (`isSupported() == false`).
+ */
+class UnsupportedWatchOnlyNode<T>(
+    override val outputFormat: TextOutputFormat<T>,
+    override val doc: String,
+    override val watchMode: WatchMode = WatchMode.EVENT,
+    private val permissions: Set<VfsPermission> = emptySet()
+) : WatchableFileNode<T> {
+    override fun isSupported(): Boolean = false
+    override fun requiredPermissions(op: VfsOperation): Set<VfsPermission> = permissions
+    override fun subscribe(emit: (T) -> Unit): () -> Unit = throw VfsException.UnsupportedNodeException()
 }
 
 class DirectoryNode : VfsNode {

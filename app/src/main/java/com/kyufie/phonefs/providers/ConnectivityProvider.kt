@@ -12,13 +12,26 @@ import android.os.Build
 import android.provider.Settings
 import androidx.core.content.ContextCompat
 import com.kyufie.phonefs.vfs.FileNode
+import com.kyufie.phonefs.vfs.OutputFormats
+import com.kyufie.phonefs.vfs.ReadableFileNode
+import com.kyufie.phonefs.vfs.TextOutputFormat
 import com.kyufie.phonefs.vfs.VfsDriver
-import com.kyufie.phonefs.vfs.VfsOperation
 import com.kyufie.phonefs.vfs.VfsRegistry
+import com.kyufie.phonefs.vfs.WatchableFileNode
+
+enum class NetworkTransportType(val wireName: String) {
+    WIFI("wifi"),
+    CELLULAR("cellular"),
+    ETHERNET("ethernet"),
+    BLUETOOTH("bluetooth"),
+    VPN("vpn"),
+    NONE("none"),
+    UNKNOWN("unknown")
+}
 
 data class ConnectivityCapabilitiesInfo(
     val validated: Boolean,
-    val type: String,
+    val type: NetworkTransportType,
     val metered: Boolean,
     val vpn: Boolean
 )
@@ -39,7 +52,7 @@ data class ConnectivityUpdate(
             connected = false,
             capabilities = ConnectivityCapabilitiesInfo(
                 validated = false,
-                type = "none",
+                type = NetworkTransportType.NONE,
                 metered = false,
                 vpn = false
             ),
@@ -55,7 +68,7 @@ data class ConnectivityUpdate(
 data class ConnectivitySnapshot(
     val connected: Boolean,
     val validated: Boolean,
-    val type: String,
+    val type: NetworkTransportType,
     val metered: Boolean,
     val vpn: Boolean,
     val interfaceName: String?,
@@ -159,7 +172,7 @@ class AndroidConnectivitySource(private val context: Context) : ConnectivitySour
             ?: return ConnectivitySnapshot(
                 connected = false,
                 validated = false,
-                type = "none",
+                type = NetworkTransportType.NONE,
                 metered = false,
                 vpn = false,
                 interfaceName = null,
@@ -244,7 +257,7 @@ class AndroidConnectivitySource(private val context: Context) : ConnectivitySour
         if (caps == null) {
             return ConnectivityCapabilitiesInfo(
                 validated = false,
-                type = "none",
+                type = NetworkTransportType.NONE,
                 metered = false,
                 vpn = false
             )
@@ -270,15 +283,15 @@ class AndroidConnectivitySource(private val context: Context) : ConnectivitySour
         )
     }
 
-    private fun resolveTransportType(caps: NetworkCapabilities?): String {
-        if (caps == null) return "none"
+    private fun resolveTransportType(caps: NetworkCapabilities?): NetworkTransportType {
+        if (caps == null) return NetworkTransportType.NONE
         return when {
-            caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> "wifi"
-            caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> "cellular"
-            caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) -> "ethernet"
-            caps.hasTransport(NetworkCapabilities.TRANSPORT_BLUETOOTH) -> "bluetooth"
-            caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN) -> "vpn"
-            else -> "unknown"
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> NetworkTransportType.WIFI
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> NetworkTransportType.CELLULAR
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) -> NetworkTransportType.ETHERNET
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_BLUETOOTH) -> NetworkTransportType.BLUETOOTH
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN) -> NetworkTransportType.VPN
+            else -> NetworkTransportType.UNKNOWN
         }
     }
 }
@@ -298,98 +311,118 @@ class ConnectivityProvider(
         registry.registerFile(
             "/net/connected",
             connectivityNode(
-                doc = "Whether a default data network is connected (true/false)"
-            ) { "${it.connected}\n" }
+                doc = "Whether a default data network is connected (true/false)",
+                format = OutputFormats.Bool
+            ) { UpdateValue.Value(it.connected) }
         )
 
         registry.registerFile(
             "/net/validated",
             connectivityNode(
-                doc = "Whether the active network has verified internet access (true/false)"
-            ) { update -> update.capabilities?.let { "${it.validated}\n" } }
+                doc = "Whether the active network has verified internet access (true/false)",
+                format = OutputFormats.Bool
+            ) { update -> update.capabilities?.let { UpdateValue.Value(it.validated) } ?: UpdateValue.Skip }
         )
 
         registry.registerFile(
             "/net/type",
             connectivityNode(
-                doc = "Active default network transport type (wifi, cellular, ethernet, bluetooth, vpn, none, unknown)"
-            ) { update -> update.capabilities?.let { "${it.type}\n" } }
+                doc = "Active default network transport type (wifi, cellular, ethernet, bluetooth, vpn, none, unknown)",
+                format = TRANSPORT_TYPE_FORMAT
+            ) { update -> update.capabilities?.let { UpdateValue.Value(it.type) } ?: UpdateValue.Skip }
         )
 
         registry.registerFile(
             "/net/metered",
             connectivityNode(
-                doc = "Whether the active network is metered (true/false)"
-            ) { update -> update.capabilities?.let { "${it.metered}\n" } }
+                doc = "Whether the active network is metered (true/false)",
+                format = OutputFormats.Bool
+            ) { update -> update.capabilities?.let { UpdateValue.Value(it.metered) } ?: UpdateValue.Skip }
         )
 
         registry.registerFile(
             "/net/vpn",
             connectivityNode(
-                doc = "Whether a VPN transport is currently active (true/false)"
-            ) { update -> update.capabilities?.let { "${it.vpn}\n" } }
+                doc = "Whether a VPN transport is currently active (true/false)",
+                format = OutputFormats.Bool
+            ) { update -> update.capabilities?.let { UpdateValue.Value(it.vpn) } ?: UpdateValue.Skip }
         )
 
         registry.registerFile(
             "/net/airplane_mode",
             netNode(
                 doc = "Whether airplane mode is enabled (true/false)",
+                format = OutputFormats.Bool,
                 watcher = source::watchAirplaneMode
-            ) { "${source.isAirplaneMode()}\n" }
+            ) { source.isAirplaneMode() }
         )
 
         registry.registerFile(
             "/net/interface",
             connectivityNode(
-                doc = "Active default network interface name (or none)"
-            ) { update -> update.link?.let { "${it.interfaceName ?: "none"}\n" } }
+                doc = "Active default network interface name (or none)",
+                format = OPTIONAL_INTERFACE_FORMAT
+            ) { update -> update.link?.let { UpdateValue.Value(it.interfaceName) } ?: UpdateValue.Skip }
         )
 
         registry.registerFile(
             "/net/ip",
             connectivityNode(
-                doc = "IP addresses assigned to the active default network (space-separated, or none)"
-            ) { update -> update.link?.let { formatIpAddresses(it.ipAddresses) } }
+                doc = "IP addresses assigned to the active default network (space-separated, or none)",
+                format = IP_LIST_FORMAT
+            ) { update -> update.link?.let { UpdateValue.Value(it.ipAddresses) } ?: UpdateValue.Skip }
         )
 
         registry.registerFile(
             "/net/dns",
             connectivityNode(
-                doc = "DNS server addresses for the active default network (space-separated, or none)"
-            ) { update -> update.link?.let { formatIpAddresses(it.dnsServers) } }
+                doc = "DNS server addresses for the active default network (space-separated, or none)",
+                format = IP_LIST_FORMAT
+            ) { update -> update.link?.let { UpdateValue.Value(it.dnsServers) } ?: UpdateValue.Skip }
         )
     }
 
-    private fun connectivityNode(
+    private sealed interface UpdateValue<out T> {
+        data class Value<T>(val value: T) : UpdateValue<T>
+        data object Skip : UpdateValue<Nothing>
+    }
+
+    private fun <T> connectivityNode(
         doc: String,
-        fromUpdate: (ConnectivityUpdate) -> String?
-    ): FileNode = object : FileNode {
+        format: TextOutputFormat<T>,
+        fromUpdate: (ConnectivityUpdate) -> UpdateValue<T>
+    ): FileNode = object : ReadableFileNode<T>, WatchableFileNode<T> {
         override val doc: String = doc
+        override val outputFormat: TextOutputFormat<T> = format
 
-        override val capabilities: Set<VfsOperation> = setOf(VfsOperation.READ, VfsOperation.WATCH)
+        override fun readValue(): T {
+            val extracted = fromUpdate(source.snapshot().toUpdate())
+            return checkNotNull(extracted as? UpdateValue.Value<T>).value
+        }
 
-        override fun read(): String =
-            checkNotNull(fromUpdate(source.snapshot().toUpdate()))
-
-        override fun subscribe(emit: (String) -> Unit): () -> Unit {
+        override fun subscribe(emit: (T) -> Unit): () -> Unit {
             val stateLock = Any()
-            return synchronized(stateLock) {
-                var lastEmitted = read()
-                source.watchConnectivity { update ->
-                    val toEmit = synchronized(stateLock) {
-                        val current = fromUpdate(update) ?: return@synchronized null
-                        if (current != lastEmitted) {
-                            lastEmitted = current
-                            current
-                        } else {
-                            null
-                        }
+            var lastFormatted = format.format(readValue())
+            return source.watchConnectivity { update ->
+                val extracted = fromUpdate(update) as? UpdateValue.Value<T> ?: return@watchConnectivity
+                val formatted = format.format(extracted.value)
+                val changed = synchronized(stateLock) {
+                    if (formatted != lastFormatted) {
+                        lastFormatted = formatted
+                        true
+                    } else {
+                        false
                     }
-                    if (toEmit != null) {
-                        emit(toEmit)
-                    }
+                }
+                if (changed) {
+                    emit(extracted.value)
                 }
             }
         }
+    }
+
+    private companion object {
+        val TRANSPORT_TYPE_FORMAT = OutputFormats.enumChoice(NetworkTransportType.entries) { it.wireName }
+        val OPTIONAL_INTERFACE_FORMAT = OutputFormats.Optional(OutputFormats.Line(), absentToken = "none")
     }
 }

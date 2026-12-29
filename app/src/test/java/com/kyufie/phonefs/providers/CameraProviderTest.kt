@@ -1,8 +1,9 @@
 package com.kyufie.phonefs.providers
 
 import com.kyufie.phonefs.vfs.ActionOutput
-import com.kyufie.phonefs.vfs.VfsException
 import com.kyufie.phonefs.vfs.ProviderException
+import com.kyufie.phonefs.vfs.VfsException
+import com.kyufie.phonefs.vfs.VfsOutput
 import com.kyufie.phonefs.vfs.VirtualFileSystem
 import org.junit.Assert.*
 import org.junit.Test
@@ -61,31 +62,31 @@ class CameraProviderTest {
         )
         val vfs = VirtualFileSystem(listOf(CameraProvider(src)))
         assertEquals(setOf("present", "default", "back", "front", "external", "README"), vfs.list("/camera").map { it.name }.toSet())
-        assertEquals("true\n", vfs.read("/camera/present"))
-        assertEquals("true\n", vfs.read("/camera/back/present"))
-        assertEquals("true\n", vfs.read("/camera/front/present"))
-        assertEquals("true\n", vfs.read("/camera/external/present"))
+        assertEquals(VfsOutput.Text("true\n"), vfs.read("/camera/present"))
+        assertEquals(VfsOutput.Text("true\n"), vfs.read("/camera/back/present"))
+        assertEquals(VfsOutput.Text("true\n"), vfs.read("/camera/front/present"))
+        assertEquals(VfsOutput.Text("true\n"), vfs.read("/camera/external/present"))
         assertEquals(setOf("present", "default", "0", "1", "README"), vfs.list("/camera/back").map { it.name }.toSet())
         assertEquals(setOf("present", "default", "0", "README"), vfs.list("/camera/front").map { it.name }.toSet())
         assertEquals(setOf("present", "default", "0", "README"), vfs.list("/camera/external").map { it.name }.toSet())
-        assertEquals("b0\n", vfs.read("/camera/default/id"))
-        assertEquals("b0\n", vfs.read("/camera/back/default/id"))
-        assertEquals("b0\n", vfs.read("/camera/back/0/id"))
-        assertEquals("b1\n", vfs.read("/camera/back/1/id"))
-        assertEquals("f0\n", vfs.read("/camera/front/default/id"))
-        assertEquals("f0\n", vfs.read("/camera/front/0/id"))
-        assertEquals("e0\n", vfs.read("/camera/external/default/id"))
-        assertEquals("e0\n", vfs.read("/camera/external/0/id"))
+        assertEquals(VfsOutput.Text("b0\n"), vfs.read("/camera/default/id"))
+        assertEquals(VfsOutput.Text("b0\n"), vfs.read("/camera/back/default/id"))
+        assertEquals(VfsOutput.Text("b0\n"), vfs.read("/camera/back/0/id"))
+        assertEquals(VfsOutput.Text("b1\n"), vfs.read("/camera/back/1/id"))
+        assertEquals(VfsOutput.Text("f0\n"), vfs.read("/camera/front/default/id"))
+        assertEquals(VfsOutput.Text("f0\n"), vfs.read("/camera/front/0/id"))
+        assertEquals(VfsOutput.Text("e0\n"), vfs.read("/camera/external/default/id"))
+        assertEquals(VfsOutput.Text("e0\n"), vfs.read("/camera/external/0/id"))
         assertEquals(
-            "jpeg\t640x480 1920x1080\npng\t640x480 1920x1080\ndng\t4000x3000\n",
+            VfsOutput.Text("jpeg\t640x480 1920x1080\npng\t640x480 1920x1080\ndng\t4000x3000\n"),
             vfs.read("/camera/back/default/formats")
         )
         assertEquals(
-            "jpeg\t320x240\npng\t320x240\n",
+            VfsOutput.Text("jpeg\t320x240\npng\t320x240\n"),
             vfs.read("/camera/front/default/formats")
         )
-        assertEquals("true\n", vfs.read("/camera/back/default/flash/present"))
-        assertEquals("false\n", vfs.read("/camera/front/default/flash/present"))
+        assertEquals(VfsOutput.Text("true\n"), vfs.read("/camera/back/default/flash/present"))
+        assertEquals(VfsOutput.Text("false\n"), vfs.read("/camera/front/default/flash/present"))
         assertThrows(VfsException.UnsupportedNodeException::class.java) { vfs.read("/camera/front/default/flash/enabled") }
         val frontEntries = vfs.list("/camera/front/default").associateBy { it.name }
         assertFalse("resolutions_jpeg" in frontEntries)
@@ -132,11 +133,11 @@ class CameraProviderTest {
     @Test fun `camera permission gates metadata and capture but not present`() {
         val src = Source(listOf(camera("0", "back", listOf("640x480"))))
         val vfs = VirtualFileSystem(listOf(CameraProvider(src)), permissionChecker = { false })
-        assertEquals("true\n", vfs.read("/camera/present"))
-        assertEquals("true\n", vfs.read("/camera/back/present"))
-        assertEquals("false\n", vfs.read("/camera/front/present"))
-        assertEquals("false\n", vfs.read("/camera/external/present"))
-        assertEquals("false\n", vfs.read("/camera/back/default/flash/present"))
+        assertEquals(VfsOutput.Text("true\n"), vfs.read("/camera/present"))
+        assertEquals(VfsOutput.Text("true\n"), vfs.read("/camera/back/present"))
+        assertEquals(VfsOutput.Text("false\n"), vfs.read("/camera/front/present"))
+        assertEquals(VfsOutput.Text("false\n"), vfs.read("/camera/external/present"))
+        assertEquals(VfsOutput.Text("false\n"), vfs.read("/camera/back/default/flash/present"))
         assertThrows(VfsException.PermissionDeniedException::class.java) { vfs.read("/camera/back/default/id") }
         assertThrows(VfsException.PermissionDeniedException::class.java) { vfs.read("/camera/back/default/formats") }
         assertThrows(VfsException.PermissionDeniedException::class.java) { vfs.action("/camera/back/default/capture_jpeg") }
@@ -145,12 +146,12 @@ class CameraProviderTest {
     @Test fun `absent slots remain discoverable and unsupported`() {
         val vfs = VirtualFileSystem(listOf(CameraProvider(Source(emptyList()))))
         assertEquals(setOf("present", "default", "back", "front", "external", "README"), vfs.list("/camera").map { it.name }.toSet())
-        assertEquals("false\n", vfs.read("/camera/present"))
-        assertEquals("false\n", vfs.read("/camera/back/present"))
-        assertEquals("false\n", vfs.read("/camera/front/present"))
-        assertEquals("false\n", vfs.read("/camera/external/present"))
-        assertEquals("false\n", vfs.read("/camera/default/flash/present"))
-        assertEquals("false\n", vfs.read("/camera/back/default/flash/present"))
+        assertEquals(VfsOutput.Text("false\n"), vfs.read("/camera/present"))
+        assertEquals(VfsOutput.Text("false\n"), vfs.read("/camera/back/present"))
+        assertEquals(VfsOutput.Text("false\n"), vfs.read("/camera/front/present"))
+        assertEquals(VfsOutput.Text("false\n"), vfs.read("/camera/external/present"))
+        assertEquals(VfsOutput.Text("false\n"), vfs.read("/camera/default/flash/present"))
+        assertEquals(VfsOutput.Text("false\n"), vfs.read("/camera/back/default/flash/present"))
         assertEquals(setOf("present", "default", "README"), vfs.list("/camera/back").map { it.name }.toSet())
         assertEquals(setOf("present", "default", "README"), vfs.list("/camera/front").map { it.name }.toSet())
         assertEquals(setOf("present", "default", "README"), vfs.list("/camera/external").map { it.name }.toSet())

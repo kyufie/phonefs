@@ -17,17 +17,20 @@ class VirtualFileSystemTest {
             listOf(
                 object : VfsDriver {
                     override fun register(registry: VfsRegistry) {
-                        registry.registerFile("/failure", object : FileNode {
+                        registry.registerFile("/failure", object : ReadableFileNode<String> {
                             override val doc = "Fails while reading"
-                            override fun read(): String = throw providerFailure
+                            override val outputFormat = OutputFormats.Line()
+                            override fun readValue(): String = throw providerFailure
                         })
-                        registry.registerFile("/cancel", object : FileNode {
+                        registry.registerFile("/cancel", object : ReadableFileNode<String> {
                             override val doc = "Cancels while reading"
-                            override fun read(): String = throw cancellation
+                            override val outputFormat = OutputFormats.Line()
+                            override fun readValue(): String = throw cancellation
                         })
-                        registry.registerFile("/interrupt", object : FileNode {
+                        registry.registerFile("/interrupt", object : ReadableFileNode<String> {
                             override val doc = "Interrupts while reading"
-                            override fun read(): String = throw interruption
+                            override val outputFormat = OutputFormats.Line()
+                            override fun readValue(): String = throw interruption
                         })
                     }
                 }
@@ -43,36 +46,46 @@ class VirtualFileSystemTest {
         assertSame(interruption, assertThrows(InterruptedException::class.java) { vfs.read("/interrupt") })
     }
 
-    private class FakeFileNode(
-        private var value: String,
-        private val watchValue: String? = null,
-        private val writable: Boolean = false,
-        override val doc: String = "Test file node",
-        private val supported: () -> Boolean = { true }
-    ) : WritableFileNode<String> {
-        override val capabilities: Set<VfsOperation> = buildSet {
-            add(VfsOperation.READ)
-            if (writable) add(VfsOperation.WRITE)
-            if (watchValue != null) add(VfsOperation.WATCH)
-        }
-
-        override fun isSupported(): Boolean = supported()
-
-        override fun read(): String = value
-
-        override fun validateInput(content: String): String = content
-
-        override fun writeValue(value: String) {
-            if (!writable) {
-                throw UnsupportedOperationException("Write is not supported")
+    private fun fakeNode(
+        initial: String,
+        watchValue: String? = null,
+        writable: Boolean = false,
+        doc: String = "Test file node",
+        supported: () -> Boolean = { true }
+    ): FileNode {
+        var current = initial
+        return when {
+            writable && watchValue != null -> object : ReadableFileNode<String>, WritableFileNode<String>, WatchableFileNode<String> {
+                override val doc = doc
+                override val outputFormat = OutputFormats.Line()
+                override fun isSupported() = supported()
+                override fun readValue() = current
+                override fun validateInput(content: String) = content.trimEnd('\r', '\n')
+                override fun writeValue(value: String) { current = value }
+                override fun subscribe(emit: (String) -> Unit): () -> Unit {
+                    emit(watchValue)
+                    return {}
+                }
             }
-            this.value = value
-        }
-
-        override fun subscribe(emit: (String) -> Unit): () -> Unit {
-            val v = watchValue ?: return super.subscribe(emit)
-            emit(v)
-            return {}
+            writable -> object : ReadableFileNode<String>, WritableFileNode<String> {
+                override val doc = doc
+                override val outputFormat = OutputFormats.Line()
+                override fun isSupported() = supported()
+                override fun readValue() = current
+                override fun validateInput(content: String) = content.trimEnd('\r', '\n')
+                override fun writeValue(value: String) { current = value }
+            }
+            watchValue != null -> object : ReadableFileNode<String>, WatchableFileNode<String> {
+                override val doc = doc
+                override val outputFormat = OutputFormats.Line()
+                override fun isSupported() = supported()
+                override fun readValue() = current
+                override fun subscribe(emit: (String) -> Unit): () -> Unit {
+                    emit(watchValue)
+                    return {}
+                }
+            }
+            else -> StaticFileNode.line(initial, doc = doc, supported = supported)
         }
     }
 
@@ -80,14 +93,14 @@ class VirtualFileSystemTest {
         listOf(
             object : VfsDriver {
                 override fun register(registry: VfsRegistry) {
-                    registry.registerFile("/battery/capacity", FakeFileNode("85\n", "84\n"))
+                    registry.registerFile("/battery/capacity", fakeNode("85", "84"))
                 }
             },
             object : VfsDriver {
                 override fun register(registry: VfsRegistry) {
                     val light0 = DirectoryNode().apply {
-                        put("value", FakeFileNode("120.0\n", "125.0\n"))
-                        put("name", StaticFileNode("Light Sensor\n", doc = "Light sensor name"))
+                        put("value", fakeNode("120.0", "125.0"))
+                        put("name", StaticFileNode.line("Light Sensor", doc = "Light sensor name"))
                     }
                     registry.registerDirectory("/sensor/light/0", light0)
                     registry.registerDirectory("/sensor/light/default", light0)
@@ -96,7 +109,7 @@ class VirtualFileSystemTest {
             object : VfsDriver {
                 override fun register(registry: VfsRegistry) {
                     val accel0 = DirectoryNode().apply {
-                        put("value", FakeFileNode("0.0 9.8 0.0\n"))
+                        put("value", fakeNode("0.0 9.8 0.0"))
                     }
                     registry.registerDirectory("/sensor/accelerometer/0", accel0)
                     registry.registerDirectory("/sensor/accelerometer/default", accel0)
@@ -127,10 +140,10 @@ class VirtualFileSystemTest {
 
     @Test
     fun `read nodeType and watch nodes including default alias`() {
-        assertEquals("85\n", vfs.read("/battery/capacity"))
-        assertEquals("120.0\n", vfs.read("light/0/value", "/sensor"))
-        assertEquals("120.0\n", vfs.read("/sensor/light/default/value"))
-        assertEquals("Light Sensor\n", vfs.read("/sensor/light/default/name"))
+        assertEquals(VfsOutput.Text("85\n"), vfs.read("/battery/capacity"))
+        assertEquals(VfsOutput.Text("120.0\n"), vfs.read("light/0/value", "/sensor"))
+        assertEquals(VfsOutput.Text("120.0\n"), vfs.read("/sensor/light/default/value"))
+        assertEquals(VfsOutput.Text("Light Sensor\n"), vfs.read("/sensor/light/default/name"))
         val watchedValues = mutableListOf<String>()
         assertEquals(
             WatchStopReason.COMPLETED,
@@ -169,15 +182,15 @@ class VirtualFileSystemTest {
                     override fun register(registry: VfsRegistry) {
                         registry.registerFile(
                             "/battery/capacity",
-                            FakeFileNode("85\n", doc = "Remaining capacity (%)")
+                            fakeNode("85", doc = "Remaining capacity (%)")
                         )
-                        registry.registerFile("/sub/nested/node", FakeFileNode("ok\n", doc = "Nested node"))
+                        registry.registerFile("/sub/nested/node", fakeNode("ok", doc = "Nested node"))
                     }
                 }
             )
         )
 
-        val batteryReadme = documentedVfs.read("/battery/README")
+        val batteryReadme = (documentedVfs.read("/battery/README") as VfsOutput.Text).text
         assertEquals(true, batteryReadme.startsWith("Capabilities: r = read, w = write, o = watch, x = action\n\n"))
         assertEquals(true, batteryReadme.contains("capacity  r---  Remaining capacity (%)"))
 
@@ -195,21 +208,21 @@ class VirtualFileSystemTest {
             listOf(
                 object : VfsDriver {
                     override fun register(registry: VfsRegistry) {
-                        registry.registerFile("/hardware", FakeFileNode("ok\n", doc = "Hardware info"))
+                        registry.registerFile("/hardware", fakeNode("ok", doc = "Hardware info"))
                         registry.registerFile(
                             "/status",
-                            FakeFileNode("ok\n", watchValue = "changed\n", doc = "System status")
+                            fakeNode("ok", watchValue = "changed", doc = "System status")
                         )
                         registry.registerFile(
                             "/a",
-                            FakeFileNode("1\n", writable = true, watchValue = "2\n", doc = "Short key")
+                            fakeNode("1", writable = true, watchValue = "2", doc = "Short key")
                         )
                     }
                 }
             )
         )
 
-        val rootReadme = vfs.read("/README")
+        val rootReadme = (vfs.read("/README") as VfsOutput.Text).text
         val lines = rootReadme.lines()
         assertEquals(true, "Capabilities: r = read, w = write, o = watch, x = action" in lines)
         val aLine = lines.first { it.startsWith("a ") }
@@ -228,12 +241,10 @@ class VirtualFileSystemTest {
             listOf(
                 object : VfsDriver {
                     override fun register(registry: VfsRegistry) {
-                        registry.registerFile("/screen/brightness", FakeFileNode("100\n", writable = true))
-                        registry.registerFile("/battery/capacity", FakeFileNode("85\n", writable = false))
-                        registry.registerFile("/camera/default/capture", object : FileNode {
+                        registry.registerFile("/screen/brightness", fakeNode("100", writable = true))
+                        registry.registerFile("/battery/capacity", fakeNode("85", writable = false))
+                        registry.registerFile("/camera/default/capture", object : ActionFileNode {
                             override val doc = "Capture photo"
-                            override val capabilities = setOf(VfsOperation.ACTION)
-                            override fun read() = throw UnsupportedOperationException()
                             override fun action(args: ActionArgs) = ActionOutput.Text("ok")
                         })
                     }
@@ -242,7 +253,7 @@ class VirtualFileSystemTest {
         )
 
         writableVfs.write("/screen/brightness", "/", "200\n")
-        assertEquals("200\n", writableVfs.read("/screen/brightness"))
+        assertEquals(VfsOutput.Text("200\n"), writableVfs.read("/screen/brightness"))
 
         val readOnlyError = assertThrows(VfsException.UnsupportedWriteException::class.java) {
             writableVfs.write("/battery/capacity", "/", "50\n")
@@ -270,9 +281,9 @@ class VirtualFileSystemTest {
                     override fun register(registry: VfsRegistry) {
                         registry.registerFile(
                             "/battery/current_now",
-                            FakeFileNode(
-                                value = "120000\n",
-                                watchValue = "125000\n",
+                            fakeNode(
+                                initial = "120000",
+                                watchValue = "125000",
                                 writable = true,
                                 doc = "Instantaneous battery current",
                                 supported = { currentlySupported }
@@ -289,8 +300,10 @@ class VirtualFileSystemTest {
         assertEquals(NodeType.FILE, unsupportedVfs.nodeType("/battery/current_now"))
         val readme = unsupportedVfs.read("/battery/README")
         assertEquals(
-            "Capabilities: r = read, w = write, o = watch, x = action\n\n" +
-                "current_now  rwo-  Instantaneous battery current\n",
+            VfsOutput.Text(
+                "Capabilities: r = read, w = write, o = watch, x = action\n\n" +
+                    "current_now  rwo-  Instantaneous battery current\n"
+            ),
             readme
         )
 
@@ -307,7 +320,7 @@ class VirtualFileSystemTest {
 
         // Dynamic support callback works if support becomes true
         currentlySupported = true
-        assertEquals("120000\n", unsupportedVfs.read("/battery/current_now"))
+        assertEquals(VfsOutput.Text("120000\n"), unsupportedVfs.read("/battery/current_now"))
         val supportedValues = mutableListOf<String>()
         assertEquals(
             WatchStopReason.COMPLETED,
@@ -329,10 +342,10 @@ class VirtualFileSystemTest {
                     override fun register(registry: VfsRegistry) {
                         registry.registerFile(
                             "/gated/node",
-                            object : WritableFileNode<String> {
+                            object : ReadableFileNode<String>, WritableFileNode<String>, WatchableFileNode<String> {
                                 override val doc: String = "Gated node"
-                                override val capabilities = setOf(VfsOperation.READ, VfsOperation.WRITE, VfsOperation.WATCH)
-                                private var current = "initial\n"
+                                override val outputFormat = OutputFormats.Line()
+                                private var current = "initial"
 
                                 override fun requiredPermissions(op: VfsOperation): Set<VfsPermission> {
                                     return when (op) {
@@ -343,14 +356,14 @@ class VirtualFileSystemTest {
                                     }
                                 }
 
-                                override fun read(): String = current
+                                override fun readValue(): String = current
 
-                                override fun validateInput(content: String): String = content
+                                override fun validateInput(content: String): String = content.trimEnd('\r', '\n')
 
                                 override fun writeValue(value: String) { current = value }
 
                                 override fun subscribe(emit: (String) -> Unit): () -> Unit {
-                                    emit("changed\n")
+                                    emit("changed")
                                     return {}
                                 }
                             }
@@ -385,7 +398,7 @@ class VirtualFileSystemTest {
 
         // granting read allows read, but write and watch remain blocked
         granted.add("read_test")
-        assertEquals("initial\n", gatedVfs.read("/gated/node"))
+        assertEquals(VfsOutput.Text("initial\n"), gatedVfs.read("/gated/node"))
         assertThrows(VfsException.PermissionDeniedException::class.java) {
             gatedVfs.write("/gated/node", "/", "updated\n")
         }
@@ -401,7 +414,7 @@ class VirtualFileSystemTest {
         granted.add("write_test")
         granted.add("watch_test")
         gatedVfs.write("/gated/node", "/", "updated\n")
-        assertEquals("updated\n", gatedVfs.read("/gated/node"))
+        assertEquals(VfsOutput.Text("updated\n"), gatedVfs.read("/gated/node"))
         val gatedWatchValues = mutableListOf<String>()
         assertEquals(
             WatchStopReason.COMPLETED,
@@ -421,10 +434,10 @@ class VirtualFileSystemTest {
             listOf(
                 object : VfsDriver {
                     override fun register(registry: VfsRegistry) {
-                        registry.registerFile("/stream", object : FileNode {
+                        registry.registerFile("/stream", object : ReadableFileNode<String>, WatchableFileNode<String> {
                             override val doc = "Test event stream"
-                            override val capabilities = setOf(VfsOperation.READ, VfsOperation.WATCH)
-                            override fun read(): String = "0\n"
+                            override val outputFormat = OutputFormats.Line()
+                            override fun readValue(): String = "0"
                             override fun subscribe(emit: (String) -> Unit): () -> Unit {
                                 emitFn = emit
                                 ready.countDown()
@@ -449,9 +462,9 @@ class VirtualFileSystemTest {
 
         assertEquals(true, ready.await(2, java.util.concurrent.TimeUnit.SECONDS))
         Thread.sleep(60)
-        emitFn?.invoke("event1\n")
+        emitFn?.invoke("event1")
         Thread.sleep(60)
-        emitFn?.invoke("event2\n")
+        emitFn?.invoke("event2")
 
         // After event2, idle timeout (150ms) should fire before duration (500ms)
         assertEquals(WatchStopReason.IDLE_TIMEOUT, future.get(2, java.util.concurrent.TimeUnit.SECONDS))
@@ -470,10 +483,10 @@ class VirtualFileSystemTest {
             listOf(
                 object : VfsDriver {
                     override fun register(registry: VfsRegistry) {
-                        registry.registerFile("/stream", object : FileNode {
+                        registry.registerFile("/stream", object : ReadableFileNode<String>, WatchableFileNode<String> {
                             override val doc = "Test event stream"
-                            override val capabilities = setOf(VfsOperation.READ, VfsOperation.WATCH)
-                            override fun read(): String = "0\n"
+                            override val outputFormat = OutputFormats.Line()
+                            override fun readValue(): String = "0"
                             override fun subscribe(emit: (String) -> Unit): () -> Unit {
                                 emitFn = emit
                                 ready.countDown()
@@ -497,7 +510,7 @@ class VirtualFileSystemTest {
         }
 
         assertEquals(true, ready.await(2, java.util.concurrent.TimeUnit.SECONDS))
-        emitFn?.invoke("tick\n")
+        emitFn?.invoke("tick")
 
         assertEquals(WatchStopReason.DURATION_ELAPSED, future.get(2, java.util.concurrent.TimeUnit.SECONDS))
         assertEquals(listOf("tick\n"), emitted)
@@ -515,25 +528,28 @@ class VirtualFileSystemTest {
                     override fun register(registry: VfsRegistry) {
                         registry.registerFile(
                             "/screen/brightness",
-                            object : FileNode {
+                            object : ReadableFileNode<Int>, WritableFileNode<Int>, WatchableFileNode<Int> {
                                 override val doc = "Screen brightness (0-255)"
-                                override val capabilities = setOf(VfsOperation.READ, VfsOperation.WRITE, VfsOperation.WATCH)
+                                override val outputFormat = OutputFormats.Integer
                                 override fun requiredPermissions(op: VfsOperation): Set<VfsPermission> {
                                     return if (op == VfsOperation.WRITE) setOf(writePerm) else emptySet()
                                 }
-                                override fun read(): String = "128\n"
+                                override fun readValue(): Int = 128
+                                override fun validateInput(content: String): Int = content.trim().toInt()
+                                override fun writeValue(value: Int) = Unit
+                                override fun subscribe(emit: (Int) -> Unit): () -> Unit = {}
                             }
                         )
                         registry.registerFile(
                             "/screen/width",
-                            FakeFileNode("1080\n", watchValue = "1080\n", doc = "Display width in pixels")
+                            fakeNode("1080", watchValue = "1080", doc = "Display width in pixels")
                         )
                         registry.registerFile(
                             "/net/ssid",
-                            object : FileNode {
+                            object : ReadableFileNode<String>, WatchableFileNode<String> {
                                 override val doc = "Connected Wi-Fi network name"
+                                override val outputFormat = OutputFormats.Line()
                                 // WRITE is not in capabilities, so writePerm should not appear in README
-                                override val capabilities = setOf(VfsOperation.READ, VfsOperation.WATCH)
                                 override fun requiredPermissions(op: VfsOperation): Set<VfsPermission> {
                                     return when (op) {
                                         VfsOperation.READ, VfsOperation.WATCH -> setOf(locPerm)
@@ -541,14 +557,15 @@ class VirtualFileSystemTest {
                                         VfsOperation.ACTION -> emptySet()
                                     }
                                 }
-                                override fun read(): String = "HomeNet\n"
+                                override fun readValue(): String = "HomeNet"
+                                override fun subscribe(emit: (String) -> Unit): () -> Unit = {}
                             }
                         )
                         registry.registerFile(
                             "/net/config",
-                            object : FileNode {
+                            object : ReadableFileNode<String>, WritableFileNode<String> {
                                 override val doc = "Network configuration"
-                                override val capabilities = setOf(VfsOperation.READ, VfsOperation.WRITE)
+                                override val outputFormat = OutputFormats.Line()
                                 override fun requiredPermissions(op: VfsOperation): Set<VfsPermission> {
                                     return when (op) {
                                         VfsOperation.READ -> setOf(locPerm)
@@ -556,7 +573,9 @@ class VirtualFileSystemTest {
                                         VfsOperation.WATCH, VfsOperation.ACTION -> emptySet()
                                     }
                                 }
-                                override fun read(): String = "auto\n"
+                                override fun readValue(): String = "auto"
+                                override fun validateInput(content: String): String = content
+                                override fun writeValue(value: String) = Unit
                             }
                         )
                     }
@@ -575,7 +594,7 @@ class VirtualFileSystemTest {
             |[1] write_settings: Modify system settings
             |
         """.trimMargin()
-        assertEquals(expectedScreenReadme, vfs.read("/screen/README"))
+        assertEquals(VfsOutput.Text(expectedScreenReadme), vfs.read("/screen/README"))
 
         val expectedNetReadme = """
             |Capabilities: r = read, w = write, o = watch, x = action
@@ -589,7 +608,7 @@ class VirtualFileSystemTest {
             |[2] write_settings: Modify system settings
             |
         """.trimMargin()
-        assertEquals(expectedNetReadme, vfs.read("/net/README"))
+        assertEquals(VfsOutput.Text(expectedNetReadme), vfs.read("/net/README"))
     }
 
     @Test
@@ -602,12 +621,11 @@ class VirtualFileSystemTest {
             drivers = listOf(
                 object : VfsDriver {
                     override fun register(registry: VfsRegistry) {
-                        registry.registerFile("/plain", FakeFileNode("ok\n"))
+                        registry.registerFile("/plain", fakeNode("ok"))
                         registry.registerFile(
                             "/camera/capture",
-                            object : FileNode {
+                            object : ActionFileNode {
                                 override val doc = "Capture a still JPEG photo"
-                                override val capabilities = setOf(VfsOperation.ACTION)
                                 override val actionArgs = listOf(
                                     ActionArg("quality", ArgType.Integer(1, 100), default = "90", doc = "JPEG quality"),
                                     ActionArg("flash", ArgType.Choice(listOf("off", "on")), required = true, doc = "Flash mode")
@@ -616,8 +634,6 @@ class VirtualFileSystemTest {
                                 override fun isSupported(): Boolean = supported
                                 override fun requiredPermissions(op: VfsOperation): Set<VfsPermission> =
                                     if (op == VfsOperation.ACTION) setOf(actionPerm) else emptySet()
-
-                                override fun read(): String = throw UnsupportedOperationException("Action-only node")
 
                                 override fun action(args: ActionArgs): ActionOutput {
                                     return ActionOutput.Text("q=${args.int("quality")},f=${args.string("flash")}")
@@ -674,26 +690,25 @@ class VirtualFileSystemTest {
             |  flash    choice(off, on)  required    Flash mode
             |
         """.trimMargin()
-        assertEquals(expectedReadme, vfs.read("/camera/README"))
+        assertEquals(VfsOutput.Text(expectedReadme), vfs.read("/camera/README"))
     }
 
     @Test
-    fun `readBytes and isBinary support binary and text nodes and throw on directories or unsupported nodes`() {
+    fun `read and isBinary support binary and text nodes and throw on directories or unsupported nodes`() {
         val rawBytes = byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte(), 0xE0.toByte())
         var supported = true
         val vfs = VirtualFileSystem(
             drivers = listOf(
                 object : VfsDriver {
                     override fun register(registry: VfsRegistry) {
-                        registry.registerFile("/dir/text", FakeFileNode("hello\n"))
+                        registry.registerFile("/dir/text", fakeNode("hello"))
                         registry.registerFile(
                             "/dir/blob",
-                            object : FileNode {
+                            object : ReadableFileNode<ByteArray> {
                                 override val doc = "Binary blob"
-                                override val isBinary = true
+                                override val outputFormat = OutputFormats.Binary
                                 override fun isSupported(): Boolean = supported
-                                override fun read(): String = "binary"
-                                override fun readBytes(): ByteArray = rawBytes
+                                override fun readValue(): ByteArray = rawBytes
                             }
                         )
                     }
@@ -703,14 +718,14 @@ class VirtualFileSystemTest {
 
         assertEquals(false, vfs.isBinary("/dir/text"))
         assertEquals(true, vfs.isBinary("/dir/blob"))
-        assertEquals("hello\n".toByteArray(Charsets.UTF_8).toList(), vfs.readBytes("/dir/text").toList())
-        assertEquals(rawBytes.toList(), vfs.readBytes("/dir/blob").toList())
+        assertEquals(VfsOutput.Text("hello\n"), vfs.read("/dir/text"))
+        assertEquals(VfsOutput.Binary(rawBytes), vfs.read("/dir/blob"))
 
         assertThrows(VfsException.IsADirectoryException::class.java) {
             vfs.isBinary("/dir")
         }
         assertThrows(VfsException.IsADirectoryException::class.java) {
-            vfs.readBytes("/dir")
+            vfs.read("/dir")
         }
         assertThrows(VfsException.NotFoundException::class.java) {
             vfs.isBinary("/dir/missing")
@@ -721,7 +736,7 @@ class VirtualFileSystemTest {
             vfs.isBinary("/dir/blob")
         }
         assertThrows(VfsException.UnsupportedNodeException::class.java) {
-            vfs.readBytes("/dir/blob")
+            vfs.read("/dir/blob")
         }
     }
 }

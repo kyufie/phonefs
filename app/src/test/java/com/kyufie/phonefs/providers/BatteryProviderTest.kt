@@ -3,6 +3,7 @@ package com.kyufie.phonefs.providers
 import android.content.Intent
 import android.os.BatteryManager
 import com.kyufie.phonefs.vfs.VfsException
+import com.kyufie.phonefs.vfs.VfsOutput
 import com.kyufie.phonefs.vfs.VirtualFileSystem
 import com.kyufie.phonefs.vfs.WatchStopReason
 import org.junit.Assert.assertEquals
@@ -59,9 +60,9 @@ class BatteryProviderTest {
         val source = FakeBatterySource()
         val vfs = VirtualFileSystem(listOf(BatteryProvider(source)))
 
-        assertEquals("250000\n", vfs.read("/battery/current_now"))
-        assertEquals("220000\n", vfs.read("/battery/current_average"))
-        assertEquals("3200000\n", vfs.read("/battery/charge_counter"))
+        assertEquals(VfsOutput.Text("250000\n"), vfs.read("/battery/current_now"))
+        assertEquals(VfsOutput.Text("220000\n"), vfs.read("/battery/current_average"))
+        assertEquals(VfsOutput.Text("3200000\n"), vfs.read("/battery/charge_counter"))
     }
 
     @Test

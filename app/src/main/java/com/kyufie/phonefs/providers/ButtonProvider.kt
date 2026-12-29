@@ -2,6 +2,9 @@ package com.kyufie.phonefs.providers
 
 import android.view.KeyEvent
 import com.kyufie.phonefs.vfs.FileNode
+import com.kyufie.phonefs.vfs.OutputFormats
+import com.kyufie.phonefs.vfs.ReadableFileNode
+import com.kyufie.phonefs.vfs.TextOutputFormat
 import com.kyufie.phonefs.vfs.ValueParsers
 import com.kyufie.phonefs.vfs.VfsDriver
 import com.kyufie.phonefs.vfs.VfsOperation
@@ -9,7 +12,9 @@ import com.kyufie.phonefs.vfs.VfsPermission
 import com.kyufie.phonefs.vfs.VfsPermissions
 import com.kyufie.phonefs.vfs.VfsRegistry
 import com.kyufie.phonefs.vfs.WatchMode
+import com.kyufie.phonefs.vfs.WatchableFileNode
 import com.kyufie.phonefs.vfs.WritableFileNode
+import com.kyufie.phonefs.vfs.subscribeStateChanges
 import java.util.concurrent.CopyOnWriteArraySet
 
 enum class Button(val wireName: String, val keyCode: Int) {
@@ -137,8 +142,9 @@ class ButtonProvider(
             "/button/events",
             eventsNode(
                 doc = "Presses of any button as TSV (event, button, time_ms, held_ms), event is down or up",
-                buttons = Button.entries.toSet()
-            ) { "${it.eventName}\t${it.button.wireName}\t${it.timeMillis}\t${it.heldMillis}\n" }
+                buttons = Button.entries.toSet(),
+                format = ALL_EVENTS_FORMAT
+            )
         )
         for (button in Button.entries) {
             val base = "/button/${button.wireName}"
@@ -148,26 +154,22 @@ class ButtonProvider(
                 eventsNode(
                     doc = "Presses of this button as TSV (event, time_ms, held_ms), event is down or up",
                     buttons = setOf(button),
-                    supported = supported
-                ) { "${it.eventName}\t${it.timeMillis}\t${it.heldMillis}\n" }
+                    supported = supported,
+                    format = BUTTON_EVENTS_FORMAT
+                )
             )
             registry.registerFile("$base/grab", grabNode(button, supported))
         }
     }
 
-    private val ButtonEvent.eventName: String
-        get() = if (isDown) "down" else "up"
-
     private fun eventsNode(
         doc: String,
         buttons: Set<Button>,
         supported: Boolean = true,
-        format: (ButtonEvent) -> String
-    ): FileNode = object : FileNode {
+        format: TextOutputFormat<ButtonEvent>
+    ): FileNode = object : WatchableFileNode<ButtonEvent> {
         override val doc = doc
-
-        override val capabilities = setOf(VfsOperation.WATCH)
-
+        override val outputFormat = format
         override val watchMode = WatchMode.EVENT
 
         override fun isSupported(): Boolean = supported
@@ -175,28 +177,22 @@ class ButtonProvider(
         override fun requiredPermissions(op: VfsOperation): Set<VfsPermission> =
             if (op == VfsOperation.WATCH) setOf(VfsPermissions.ACCESSIBILITY) else emptySet()
 
-        override fun read(): String {
-            throw UnsupportedOperationException("Button events are watch-only")
-        }
-
-        override fun subscribe(emit: (String) -> Unit): () -> Unit =
-            source.watchEvents(buttons) { emit(format(it)) }
+        override fun subscribe(emit: (ButtonEvent) -> Unit): () -> Unit =
+            source.watchEvents(buttons, emit)
     }
 
     private fun grabNode(button: Button, supported: Boolean): FileNode =
-        object : WritableFileNode<Boolean> {
+        object : ReadableFileNode<Boolean>, WritableFileNode<Boolean>, WatchableFileNode<Boolean> {
             override val doc =
                 "Whether presses are hidden from Android while this button is watched (true/false)"
-
-            override val capabilities =
-                setOf(VfsOperation.READ, VfsOperation.WRITE, VfsOperation.WATCH)
+            override val outputFormat = OutputFormats.Bool
 
             override fun isSupported(): Boolean = supported
 
             override fun requiredPermissions(op: VfsOperation): Set<VfsPermission> =
                 if (op == VfsOperation.WRITE) setOf(VfsPermissions.ACCESSIBILITY) else emptySet()
 
-            override fun read(): String = "${source.isGrabbed(button)}\n"
+            override fun readValue(): Boolean = source.isGrabbed(button)
 
             override fun validateInput(content: String): Boolean =
                 ValueParsers.boolean("grab")(content)
@@ -205,20 +201,27 @@ class ButtonProvider(
                 source.setGrabbed(button, value)
             }
 
-            override fun subscribe(emit: (String) -> Unit): () -> Unit {
-                val lock = Any()
-                return synchronized(lock) {
-                    var lastEmitted = read()
-                    source.watchGrab {
-                        synchronized(lock) {
-                            val current = read()
-                            if (current != lastEmitted) {
-                                lastEmitted = current
-                                emit(current)
-                            }
-                        }
-                    }
-                }
-            }
+            override fun subscribe(emit: (Boolean) -> Unit): () -> Unit =
+                subscribeStateChanges(::readValue, OutputFormats.Bool, source::watchGrab, emit)
         }
+
+    private enum class ButtonAction(val wireName: String) {
+        DOWN("down"),
+        UP("up")
+    }
+
+    private companion object {
+        val ACTION_FORMAT = OutputFormats.enumChoice(ButtonAction.entries) { it.wireName }
+        val BUTTON_FORMAT = OutputFormats.enumChoice(Button.entries) { it.wireName }
+
+        val EVENT_FIELD = OutputFormats.field<ButtonEvent, ButtonAction>("event", ACTION_FORMAT) {
+            if (it.isDown) ButtonAction.DOWN else ButtonAction.UP
+        }
+        val BUTTON_FIELD = OutputFormats.field<ButtonEvent, Button>("button", BUTTON_FORMAT) { it.button }
+        val TIME_FIELD = OutputFormats.field<ButtonEvent, Long>("time_ms", OutputFormats.LongInteger) { it.timeMillis }
+        val HELD_FIELD = OutputFormats.field<ButtonEvent, Long>("held_ms", OutputFormats.LongInteger) { it.heldMillis }
+
+        val ALL_EVENTS_FORMAT = OutputFormats.Row(listOf(EVENT_FIELD, BUTTON_FIELD, TIME_FIELD, HELD_FIELD))
+        val BUTTON_EVENTS_FORMAT = OutputFormats.Row(listOf(EVENT_FIELD, TIME_FIELD, HELD_FIELD))
+    }
 }

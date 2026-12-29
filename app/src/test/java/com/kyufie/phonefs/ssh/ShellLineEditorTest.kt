@@ -2,11 +2,12 @@ package com.kyufie.phonefs.ssh
 
 import com.kyufie.phonefs.commands.CommandRunner
 import com.kyufie.phonefs.commands.CompletionResult
-import com.kyufie.phonefs.vfs.FileNode
+import com.kyufie.phonefs.vfs.OutputFormats
+import com.kyufie.phonefs.vfs.ReadableFileNode
 import com.kyufie.phonefs.vfs.VfsDriver
-import com.kyufie.phonefs.vfs.VfsOperation
 import com.kyufie.phonefs.vfs.VfsRegistry
 import com.kyufie.phonefs.vfs.VirtualFileSystem
+import com.kyufie.phonefs.vfs.WatchableFileNode
 import org.apache.sshd.server.Environment
 import org.apache.sshd.server.ExitCallback
 import org.apache.sshd.server.Signal
@@ -149,11 +150,11 @@ class ShellLineEditorTest {
             listOf(
                 object : VfsDriver {
                     override fun register(registry: VfsRegistry) {
-                        registry.registerFile("/sensor", object : FileNode {
+                        registry.registerFile("/sensor", object : ReadableFileNode<Int>, WatchableFileNode<Int> {
                             override val doc = "Test sensor"
-                            override val capabilities = setOf(VfsOperation.READ, VfsOperation.WATCH)
-                            override fun read(): String = "1\n"
-                            override fun subscribe(emit: (String) -> Unit): () -> Unit {
+                            override val outputFormat = OutputFormats.Integer
+                            override fun readValue(): Int = 1
+                            override fun subscribe(emit: (Int) -> Unit): () -> Unit {
                                 watchStarted.countDown()
                                 return {
                                     watchCancelled.countDown()
@@ -221,10 +222,10 @@ class ShellLineEditorTest {
             listOf(
                 object : VfsDriver {
                     override fun register(registry: VfsRegistry) {
-                        registry.registerFile("/events", object : FileNode {
+                        registry.registerFile("/events", object : WatchableFileNode<String> {
                             override val doc = "Watch-only events"
-                            override val capabilities = setOf(VfsOperation.WATCH)
-                            override fun read(): String = ""
+                            override val outputFormat = OutputFormats.Line()
+                            override fun subscribe(emit: (String) -> Unit): () -> Unit = {}
                         })
                     }
                 }

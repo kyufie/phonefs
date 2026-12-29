@@ -9,23 +9,40 @@ import android.os.Looper
 import android.provider.Settings
 import android.view.Display
 import android.view.Surface
+import com.kyufie.phonefs.vfs.Dimensions
 import com.kyufie.phonefs.vfs.FileNode
-import com.kyufie.phonefs.vfs.VfsDriver
+import com.kyufie.phonefs.vfs.OutputFormat
+import com.kyufie.phonefs.vfs.OutputFormats
 import com.kyufie.phonefs.vfs.ProviderException
+import com.kyufie.phonefs.vfs.ReadableFileNode
+import com.kyufie.phonefs.vfs.TextOutputFormat
+import com.kyufie.phonefs.vfs.ValueParsers
+import com.kyufie.phonefs.vfs.VfsDriver
 import com.kyufie.phonefs.vfs.VfsOperation
 import com.kyufie.phonefs.vfs.VfsPermission
 import com.kyufie.phonefs.vfs.VfsPermissions
 import com.kyufie.phonefs.vfs.VfsRegistry
+import com.kyufie.phonefs.vfs.WatchableFileNode
 import com.kyufie.phonefs.vfs.WritableFileNode
-import com.kyufie.phonefs.vfs.ValueParsers
+import com.kyufie.phonefs.vfs.subscribeStateChanges
 
 enum class BrightnessMode(val wireValue: String) {
     MANUAL("manual"),
     AUTO("auto")
 }
 
+enum class DisplayState(val wireName: String) {
+    OFF("off"),
+    ON("on"),
+    DOZE("doze"),
+    DOZE_SUSPEND("doze_suspend"),
+    VR("vr"),
+    ON_SUSPEND("on_suspend"),
+    UNKNOWN("unknown")
+}
+
 data class DisplaySnapshot(
-    val state: String,
+    val state: DisplayState,
     val rotationDegrees: Int,
     val refreshRateHz: Float,
     val widthPx: Int,
@@ -159,7 +176,7 @@ class AndroidScreenSource(private val context: Context) : ScreenSource {
         val densityDpi = context.resources.displayMetrics.densityDpi
         if (display == null) {
             return DisplaySnapshot(
-                state = "unknown",
+                state = DisplayState.UNKNOWN,
                 rotationDegrees = 0,
                 refreshRateHz = 0f,
                 widthPx = 0,
@@ -222,15 +239,15 @@ class AndroidScreenSource(private val context: Context) : ScreenSource {
         }
     }
 
-    private fun mapDisplayState(state: Int): String {
+    private fun mapDisplayState(state: Int): DisplayState {
         return when {
-            state == Display.STATE_OFF -> "off"
-            state == Display.STATE_ON -> "on"
-            state == Display.STATE_DOZE -> "doze"
-            state == Display.STATE_DOZE_SUSPEND -> "doze_suspend"
-            state == Display.STATE_VR -> "vr"
-            Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && state == Display.STATE_ON_SUSPEND -> "on_suspend"
-            else -> "unknown"
+            state == Display.STATE_OFF -> DisplayState.OFF
+            state == Display.STATE_ON -> DisplayState.ON
+            state == Display.STATE_DOZE -> DisplayState.DOZE
+            state == Display.STATE_DOZE_SUSPEND -> DisplayState.DOZE_SUSPEND
+            state == Display.STATE_VR -> DisplayState.VR
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && state == Display.STATE_ON_SUSPEND -> DisplayState.ON_SUSPEND
+            else -> DisplayState.UNKNOWN
         }
     }
 
@@ -260,7 +277,8 @@ class ScreenProvider(
             "/screen/brightness",
             writableWatchedNode(
                 doc = "Screen brightness level ($MIN_BRIGHTNESS-$MAX_BRIGHTNESS). 1 for lowest active brightness, 0 means off and may be ignored",
-                reader = { "${source.getBrightness()}\n" },
+                format = OutputFormats.Integer,
+                reader = source::getBrightness,
                 validator = ValueParsers.integer("brightness", MIN_BRIGHTNESS..MAX_BRIGHTNESS),
                 writer = source::setBrightness,
                 watcher = source::watchBrightness
@@ -271,7 +289,8 @@ class ScreenProvider(
             "/screen/brightness_mode",
             writableWatchedNode(
                 doc = "Screen brightness mode (manual, auto)",
-                reader = { "${source.getBrightnessMode().wireValue}\n" },
+                format = BRIGHTNESS_MODE_FORMAT,
+                reader = source::getBrightnessMode,
                 validator = ValueParsers.choice("brightness mode", BrightnessMode.entries) { it.wireValue },
                 writer = source::setBrightnessMode,
                 watcher = source::watchBrightnessMode
@@ -282,7 +301,8 @@ class ScreenProvider(
             "/screen/timeout",
             writableWatchedNode(
                 doc = "Screen off timeout in milliseconds",
-                reader = { "${source.getTimeoutMs()}\n" },
+                format = OutputFormats.Integer,
+                reader = source::getTimeoutMs,
                 validator = ValueParsers.integer("timeout", minimum = 1),
                 writer = source::setTimeoutMs,
                 watcher = source::watchTimeout
@@ -293,7 +313,8 @@ class ScreenProvider(
             "/screen/auto_rotate",
             writableWatchedNode(
                 doc = "Whether automatic screen rotation is enabled (true/false)",
-                reader = { "${source.getAutoRotate()}\n" },
+                format = OutputFormats.Bool,
+                reader = source::getAutoRotate,
                 validator = ValueParsers.boolean("auto_rotate"),
                 writer = source::setAutoRotate,
                 watcher = source::watchAutoRotate
@@ -304,7 +325,8 @@ class ScreenProvider(
             "/screen/rotation",
             writableWatchedNode(
                 doc = "Display rotation in degrees (0, 90, 180, 270). Requires auto_rotate=false to take effect",
-                reader = { "${source.displaySnapshot().rotationDegrees}\n" },
+                format = ROTATION_FORMAT,
+                reader = { source.displaySnapshot().rotationDegrees },
                 validator = { content ->
                     val trimmed = content.trim()
                     val degrees = trimmed.toIntOrNull()
@@ -323,114 +345,90 @@ class ScreenProvider(
         registry.registerFile(
             "/screen/state",
             watchedDisplayNode(
-                doc = "Display power state (on, off, doze, doze_suspend, vr, on_suspend, unknown)"
-            ) { "${it.state}\n" }
+                doc = "Display power state (on, off, doze, doze_suspend, vr, on_suspend, unknown)",
+                format = DISPLAY_STATE_FORMAT
+            ) { it.state }
         )
 
         registry.registerFile(
             "/screen/refresh_rate",
             watchedDisplayNode(
-                doc = "Active display refresh rate in Hz"
-            ) { "${it.refreshRateHz}\n" }
+                doc = "Active display refresh rate in Hz",
+                format = OutputFormats.FloatDecimal
+            ) { it.refreshRateHz }
         )
 
         registry.registerFile(
             "/screen/resolution",
             watchedDisplayNode(
-                doc = "Display physical resolution in pixels (<width>x<height>)"
-            ) { "${it.widthPx}x${it.heightPx}\n" }
+                doc = "Display physical resolution in pixels (<width>x<height>)",
+                format = OutputFormats.DimensionsValue
+            ) { Dimensions(it.widthPx, it.heightPx) }
         )
 
         registry.registerFile(
             "/screen/density",
-            object : FileNode {
+            object : ReadableFileNode<Int> {
                 override val doc: String = "Display pixel density in DPI"
+                override val outputFormat: OutputFormat<Int> = OutputFormats.Integer
 
-                override fun read(): String = "${source.displaySnapshot().densityDpi}\n"
+                override fun readValue(): Int = source.displaySnapshot().densityDpi
             }
         )
     }
 
     private fun <T> writableWatchedNode(
         doc: String,
-        reader: () -> String,
+        format: TextOutputFormat<T>,
+        reader: () -> T,
         validator: (String) -> T,
         writer: (T) -> Unit,
         watcher: (() -> Unit) -> () -> Unit,
         writePermissions: Set<VfsPermission> = setOf(VfsPermissions.WRITE_SETTINGS)
-    ): FileNode = object : WritableFileNode<T> {
+    ): FileNode = object : ReadableFileNode<T>, WritableFileNode<T>, WatchableFileNode<T> {
         override val doc: String = doc
-
-        override val capabilities: Set<VfsOperation> =
-            setOf(VfsOperation.READ, VfsOperation.WRITE, VfsOperation.WATCH)
+        override val outputFormat: TextOutputFormat<T> = format
 
         override fun requiredPermissions(op: VfsOperation): Set<VfsPermission> {
             return if (op == VfsOperation.WRITE) writePermissions else emptySet()
         }
 
-        override fun read(): String = reader()
+        override fun readValue(): T = reader()
 
         override fun validateInput(content: String): T = validator(content)
 
         override fun writeValue(value: T) = writer(value)
 
-        override fun subscribe(emit: (String) -> Unit): () -> Unit {
-            val stateLock = Any()
-            var lastEmitted = read()
-            return watcher {
-                val toEmit = synchronized(stateLock) {
-                    val current = read()
-                    if (current != lastEmitted) {
-                        lastEmitted = current
-                        current
-                    } else {
-                        null
-                    }
-                }
-                if (toEmit != null) {
-                    emit(toEmit)
-                }
-            }
-        }
+        override fun subscribe(emit: (T) -> Unit): () -> Unit =
+            subscribeStateChanges(reader, format, watcher, emit)
     }
 
-    private fun watchedDisplayNode(
+    private fun <T> watchedDisplayNode(
         doc: String,
-        formatter: (DisplaySnapshot) -> String
+        format: TextOutputFormat<T>,
+        selector: (DisplaySnapshot) -> T
     ): FileNode {
-        val readCurrent = { formatter(source.displaySnapshot()) }
-        return object : FileNode {
+        val readCurrent = { selector(source.displaySnapshot()) }
+        return object : ReadableFileNode<T>, WatchableFileNode<T> {
             override val doc: String = doc
+            override val outputFormat: TextOutputFormat<T> = format
 
-            override val capabilities: Set<VfsOperation> =
-                setOf(VfsOperation.READ, VfsOperation.WATCH)
+            override fun readValue(): T = readCurrent()
 
-            override fun read(): String = readCurrent()
-
-            override fun subscribe(emit: (String) -> Unit): () -> Unit {
-                val stateLock = Any()
-                var lastEmitted = readCurrent()
-                return source.watchDisplay {
-                    val toEmit = synchronized(stateLock) {
-                        val current = readCurrent()
-                        if (current != lastEmitted) {
-                            lastEmitted = current
-                            current
-                        } else {
-                            null
-                        }
-                    }
-                    if (toEmit != null) {
-                        emit(toEmit)
-                    }
-                }
-            }
+            override fun subscribe(emit: (T) -> Unit): () -> Unit =
+                subscribeStateChanges(readCurrent, format, source::watchDisplay, emit)
         }
     }
 
     companion object {
         const val MIN_BRIGHTNESS = 0
         const val MAX_BRIGHTNESS = 255
-        private val VALID_ROTATIONS = setOf(0, 90, 180, 270)
+        private val VALID_ROTATIONS = listOf(0, 90, 180, 270)
+        private val BRIGHTNESS_MODE_FORMAT =
+            OutputFormats.enumChoice(BrightnessMode.entries) { it.wireValue }
+        private val DISPLAY_STATE_FORMAT =
+            OutputFormats.enumChoice(DisplayState.entries) { it.wireName }
+        private val ROTATION_FORMAT =
+            OutputFormats.Choice(VALID_ROTATIONS) { it.toString() }
     }
 }

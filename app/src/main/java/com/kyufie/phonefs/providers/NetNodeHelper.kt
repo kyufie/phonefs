@@ -6,15 +6,19 @@ import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
 import com.kyufie.phonefs.vfs.FileNode
+import com.kyufie.phonefs.vfs.OutputFormats
+import com.kyufie.phonefs.vfs.ReadableFileNode
+import com.kyufie.phonefs.vfs.TextOutputFormat
 import com.kyufie.phonefs.vfs.VfsOperation
 import com.kyufie.phonefs.vfs.VfsPermission
+import com.kyufie.phonefs.vfs.WatchableFileNode
+import com.kyufie.phonefs.vfs.subscribeStateChanges
 
-/**
- * Formats a list of IP or DNS addresses as a single space-separated line, or `"none\n"` when empty.
- */
-internal fun formatIpAddresses(ips: List<String>): String {
-    return if (ips.isEmpty()) "none\n" else ips.joinToString(" ", postfix = "\n")
-}
+internal val IP_LIST_FORMAT: TextOutputFormat<List<String>> = OutputFormats.Delimited(
+    itemFormat = OutputFormats.Line(),
+    separator = " ",
+    emptyToken = "none"
+)
 
 /**
  * Reads IP addresses assigned to any active Android [Network] matching [transport].
@@ -76,53 +80,42 @@ internal fun watchTransportNetwork(
 }
 
 /**
- * Builds a read-only or read+watch [FileNode] for network providers, deduplicating
- * consecutive identical values on watch.
+ * Builds a typed read-only or read+watch [FileNode] for network providers, capturing the baseline
+ * value before registering [watcher] so state changes emit cleanly.
  */
-internal fun netNode(
+internal fun <T> netNode(
     doc: String,
+    format: TextOutputFormat<T>,
     watchable: Boolean = true,
     supported: () -> Boolean = { true },
     permissions: Set<VfsPermission> = emptySet(),
     watcher: ((() -> Unit) -> () -> Unit)? = null,
-    reader: () -> String
+    reader: () -> T
 ): FileNode {
     val canWatch = watchable && watcher != null
-    return object : FileNode {
-        override val doc: String = doc
+    if (!canWatch) {
+        return object : ReadableFileNode<T> {
+            override val doc: String = doc
+            override val outputFormat: TextOutputFormat<T> = format
 
-        override val capabilities: Set<VfsOperation> = if (canWatch) {
-            setOf(VfsOperation.READ, VfsOperation.WATCH)
-        } else {
-            setOf(VfsOperation.READ)
+            override fun isSupported(): Boolean = supported()
+
+            override fun requiredPermissions(op: VfsOperation): Set<VfsPermission> = permissions
+
+            override fun readValue(): T = reader()
         }
+    }
+    return object : ReadableFileNode<T>, WatchableFileNode<T> {
+        override val doc: String = doc
+        override val outputFormat: TextOutputFormat<T> = format
 
         override fun isSupported(): Boolean = supported()
 
         override fun requiredPermissions(op: VfsOperation): Set<VfsPermission> = permissions
 
-        override fun read(): String = reader()
+        override fun readValue(): T = reader()
 
-        override fun subscribe(emit: (String) -> Unit): () -> Unit {
-            val sub = checkNotNull(watcher)
-            val stateLock = Any()
-            return synchronized(stateLock) {
-                var lastEmitted = reader()
-                sub {
-                    val toEmit = synchronized(stateLock) {
-                        val current = reader()
-                        if (current != lastEmitted) {
-                            lastEmitted = current
-                            current
-                        } else {
-                            null
-                        }
-                    }
-                    if (toEmit != null) {
-                        emit(toEmit)
-                    }
-                }
-            }
-        }
+        override fun subscribe(emit: (T) -> Unit): () -> Unit =
+            subscribeStateChanges(reader, format, checkNotNull(watcher), emit)
     }
 }

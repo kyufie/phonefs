@@ -1,12 +1,16 @@
 package com.kyufie.phonefs.providers
 
 import com.kyufie.phonefs.vfs.FileNode
+import com.kyufie.phonefs.vfs.OutputFormats
+import com.kyufie.phonefs.vfs.ReadableFileNode
+import com.kyufie.phonefs.vfs.TextOutputFormat
 import com.kyufie.phonefs.vfs.ValueParsers
 import com.kyufie.phonefs.vfs.VfsDriver
-import com.kyufie.phonefs.vfs.VfsOperation
 import com.kyufie.phonefs.vfs.VfsRegistry
 import com.kyufie.phonefs.vfs.WatchMode
+import com.kyufie.phonefs.vfs.WatchableFileNode
 import com.kyufie.phonefs.vfs.WritableFileNode
+import com.kyufie.phonefs.vfs.subscribeStateChanges
 import java.util.concurrent.CopyOnWriteArraySet
 
 /** Tiles are declared statically in the manifest, one service per slot. */
@@ -125,9 +129,7 @@ class TileProvider(
     override fun register(registry: VfsRegistry) {
         registry.registerFile(
             "/tile/events",
-            eventsNode("Taps on any tile as TSV (event, tile, time_ms)") { click ->
-                "click\t${click.slot}\t${click.timeMillis}\n"
-            }
+            eventsNode("Taps on any tile as TSV (event, tile, time_ms)", format = ALL_EVENTS_FORMAT)
         )
         for (slot in 1..TILE_COUNT) {
             registerTile(registry, slot)
@@ -142,6 +144,7 @@ class TileProvider(
             configNode(
                 slot,
                 doc = "Tile title",
+                format = OutputFormats.Line(allowBlank = false),
                 reader = { it.label },
                 parser = ValueParsers.line("label"),
                 writer = { config, value -> config.copy(label = value) }
@@ -153,6 +156,7 @@ class TileProvider(
                 slot,
                 doc = "Tile second line, may be empty (Android 10+)",
                 supported = subtitleSupported,
+                format = OutputFormats.Line(allowBlank = true),
                 reader = { it.subtitle },
                 parser = ValueParsers.line("subtitle", allowBlank = true),
                 writer = { config, value -> config.copy(subtitle = value) }
@@ -163,7 +167,8 @@ class TileProvider(
             configNode(
                 slot,
                 doc = "Tile state (${TileState.entries.joinToString(", ") { it.wireName }})",
-                reader = { it.state.wireName },
+                format = STATE_FORMAT,
+                reader = { it.state },
                 parser = ValueParsers.choice("state", TileState.entries) { it.wireName },
                 writer = { config, value -> config.copy(state = value) }
             )
@@ -173,16 +178,15 @@ class TileProvider(
             configNode(
                 slot,
                 doc = "Tile icon (${TileIcon.entries.joinToString(", ") { it.wireName }})",
-                reader = { it.icon.wireName },
+                format = ICON_FORMAT,
+                reader = { it.icon },
                 parser = ValueParsers.choice("icon", TileIcon.entries) { it.wireName },
                 writer = { config, value -> config.copy(icon = value) }
             )
         )
         registry.registerFile(
             "$base/events",
-            eventsNode("Taps on this tile as TSV (event, time_ms)", slot) { click ->
-                "click\t${click.timeMillis}\n"
-            }
+            eventsNode("Taps on this tile as TSV (event, time_ms)", slot, TILE_EVENTS_FORMAT)
         )
     }
 
@@ -190,39 +194,28 @@ class TileProvider(
         slot: Int,
         doc: String,
         supported: Boolean = true,
-        reader: (TileConfig) -> String,
+        format: TextOutputFormat<T>,
+        reader: (TileConfig) -> T,
         parser: (String) -> T,
         writer: (TileConfig, T) -> TileConfig
-    ): FileNode = object : WritableFileNode<T> {
-        override val doc = doc
+    ): FileNode {
+        val readCurrent = { reader(source.config(slot)) }
+        return object : ReadableFileNode<T>, WritableFileNode<T>, WatchableFileNode<T> {
+            override val doc = doc
+            override val outputFormat = format
 
-        override val capabilities =
-            setOf(VfsOperation.READ, VfsOperation.WRITE, VfsOperation.WATCH)
+            override fun isSupported(): Boolean = supported
 
-        override fun isSupported(): Boolean = supported
+            override fun readValue(): T = readCurrent()
 
-        override fun read(): String = "${reader(source.config(slot))}\n"
+            override fun validateInput(content: String): T = parser(content)
 
-        override fun validateInput(content: String): T = parser(content)
-
-        override fun writeValue(value: T) {
-            source.update(slot) { writer(it, value) }
-        }
-
-        override fun subscribe(emit: (String) -> Unit): () -> Unit {
-            val lock = Any()
-            return synchronized(lock) {
-                var lastEmitted = read()
-                source.watchConfig {
-                    synchronized(lock) {
-                        val current = read()
-                        if (current != lastEmitted) {
-                            lastEmitted = current
-                            emit(current)
-                        }
-                    }
-                }
+            override fun writeValue(value: T) {
+                source.update(slot) { writer(it, value) }
             }
+
+            override fun subscribe(emit: (T) -> Unit): () -> Unit =
+                subscribeStateChanges(readCurrent, format, source::watchConfig, emit)
         }
     }
 
@@ -230,21 +223,32 @@ class TileProvider(
     private fun eventsNode(
         doc: String,
         slot: Int? = null,
-        format: (TileClick) -> String
-    ): FileNode = object : FileNode {
+        format: TextOutputFormat<TileClick>
+    ): FileNode = object : WatchableFileNode<TileClick> {
         override val doc = doc
-
-        override val capabilities = setOf(VfsOperation.WATCH)
-
+        override val outputFormat = format
         override val watchMode = WatchMode.EVENT
 
-        override fun read(): String {
-            throw UnsupportedOperationException("Tile events are watch-only")
-        }
-
-        override fun subscribe(emit: (String) -> Unit): () -> Unit =
+        override fun subscribe(emit: (TileClick) -> Unit): () -> Unit =
             source.watchClicks { click ->
-                if (slot == null || click.slot == slot) emit(format(click))
+                if (slot == null || click.slot == slot) emit(click)
             }
+    }
+
+    private enum class TileEventType(val wireName: String) {
+        CLICK("click")
+    }
+
+    private companion object {
+        val STATE_FORMAT = OutputFormats.enumChoice(TileState.entries) { it.wireName }
+        val ICON_FORMAT = OutputFormats.enumChoice(TileIcon.entries) { it.wireName }
+        val EVENT_TYPE_FORMAT = OutputFormats.enumChoice(TileEventType.entries) { it.wireName }
+
+        val EVENT_FIELD = OutputFormats.field<TileClick, TileEventType>("event", EVENT_TYPE_FORMAT) { TileEventType.CLICK }
+        val TILE_FIELD = OutputFormats.field<TileClick, Int>("tile", OutputFormats.Integer) { it.slot }
+        val TIME_FIELD = OutputFormats.field<TileClick, Long>("time_ms", OutputFormats.LongInteger) { it.timeMillis }
+
+        val ALL_EVENTS_FORMAT = OutputFormats.Row(listOf(EVENT_FIELD, TILE_FIELD, TIME_FIELD))
+        val TILE_EVENTS_FORMAT = OutputFormats.Row(listOf(EVENT_FIELD, TIME_FIELD))
     }
 }

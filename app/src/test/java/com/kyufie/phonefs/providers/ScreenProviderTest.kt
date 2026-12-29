@@ -3,6 +3,7 @@ package com.kyufie.phonefs.providers
 import com.kyufie.phonefs.vfs.PermissionChecker
 import com.kyufie.phonefs.vfs.ProviderException
 import com.kyufie.phonefs.vfs.VfsException
+import com.kyufie.phonefs.vfs.VfsOutput
 import com.kyufie.phonefs.vfs.VfsPermissions
 import com.kyufie.phonefs.vfs.VirtualFileSystem
 import org.junit.Assert.assertEquals
@@ -23,7 +24,7 @@ class ScreenProviderTest {
         var currentTimeoutMs: Int = 30_000
         var currentAutoRotate: Boolean = true
         var currentDisplay = DisplaySnapshot(
-            state = "on",
+            state = DisplayState.ON,
             rotationDegrees = 0,
             refreshRateHz = 120.0f,
             widthPx = 1080,
@@ -148,17 +149,17 @@ class ScreenProviderTest {
             entries
         )
 
-        assertEquals("128\n", vfs.read("/screen/brightness"))
-        assertEquals("manual\n", vfs.read("/screen/brightness_mode"))
-        assertEquals("30000\n", vfs.read("/screen/timeout"))
-        assertEquals("true\n", vfs.read("/screen/auto_rotate"))
-        assertEquals("0\n", vfs.read("/screen/rotation"))
-        assertEquals("on\n", vfs.read("/screen/state"))
-        assertEquals("120.0\n", vfs.read("/screen/refresh_rate"))
-        assertEquals("1080x2400\n", vfs.read("/screen/resolution"))
-        assertEquals("420\n", vfs.read("/screen/density"))
+        assertEquals(VfsOutput.Text("128\n"), vfs.read("/screen/brightness"))
+        assertEquals(VfsOutput.Text("manual\n"), vfs.read("/screen/brightness_mode"))
+        assertEquals(VfsOutput.Text("30000\n"), vfs.read("/screen/timeout"))
+        assertEquals(VfsOutput.Text("true\n"), vfs.read("/screen/auto_rotate"))
+        assertEquals(VfsOutput.Text("0\n"), vfs.read("/screen/rotation"))
+        assertEquals(VfsOutput.Text("on\n"), vfs.read("/screen/state"))
+        assertEquals(VfsOutput.Text("120.0\n"), vfs.read("/screen/refresh_rate"))
+        assertEquals(VfsOutput.Text("1080x2400\n"), vfs.read("/screen/resolution"))
+        assertEquals(VfsOutput.Text("420\n"), vfs.read("/screen/density"))
 
-        val readme = vfs.read("/screen/README")
+        val readme = (vfs.read("/screen/README") as VfsOutput.Text).text
         assertTrue(readme.contains("brightness_mode"))
         assertTrue(readme.contains("refresh_rate"))
         assertTrue(readme.lines().any { it.startsWith("brightness ") && it.contains(" rwo- ") })
@@ -178,7 +179,7 @@ class ScreenProviderTest {
 
         vfs.write("/screen/brightness_mode", "/", "AUTO\n")
         assertEquals(BrightnessMode.AUTO, source.currentBrightnessMode)
-        assertEquals("auto\n", vfs.read("/screen/brightness_mode"))
+        assertEquals(VfsOutput.Text("auto\n"), vfs.read("/screen/brightness_mode"))
 
         vfs.write("/screen/timeout", "/", "60000\n")
         assertEquals(60_000, source.currentTimeoutMs)
@@ -189,7 +190,7 @@ class ScreenProviderTest {
         assertTrue(source.currentAutoRotate)
 
         vfs.write("/screen/rotation", "/", "90\n")
-        assertEquals("90\n", vfs.read("/screen/rotation"))
+        assertEquals(VfsOutput.Text("90\n"), vfs.read("/screen/rotation"))
 
         assertThrows(ProviderException.InvalidValueException::class.java) {
             vfs.write("/screen/brightness", "/", "-1")
@@ -270,7 +271,7 @@ class ScreenProviderTest {
         }
         assertTrue(stateRegistered.await(2, TimeUnit.SECONDS))
         awaitCondition { source.activeDisplayWatchers() == 1 }
-        source.updateDisplay { it.copy(state = "off") }
+        source.updateDisplay { it.copy(state = DisplayState.OFF) }
         assertEquals(com.kyufie.phonefs.vfs.WatchStopReason.COMPLETED, stateFuture.get(2, TimeUnit.SECONDS))
         assertEquals(listOf("off\n"), stateEvents)
         assertEquals(0, source.activeDisplayWatchers())
@@ -289,7 +290,7 @@ class ScreenProviderTest {
         )
 
         // Reading remains allowed without WRITE_SETTINGS
-        assertEquals("128\n", vfs.read("/screen/brightness"))
+        assertEquals(VfsOutput.Text("128\n"), vfs.read("/screen/brightness"))
 
         // Writing fails via VFS permission check before touching ScreenSource
         val err = assertThrows(VfsException.PermissionDeniedException::class.java) {

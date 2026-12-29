@@ -3,6 +3,7 @@ package com.kyufie.phonefs.providers
 import com.kyufie.phonefs.vfs.PermissionChecker
 import com.kyufie.phonefs.vfs.ProviderException
 import com.kyufie.phonefs.vfs.VfsException
+import com.kyufie.phonefs.vfs.VfsOutput
 import com.kyufie.phonefs.vfs.VirtualFileSystem
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -90,11 +91,11 @@ class ButtonProviderTest {
     @Test
     fun goingOfflineReleasesGrabs() {
         vfs.write("/button/volume_down/grab", content = "true")
-        assertEquals("true\n", vfs.read("/button/volume_down/grab"))
+        assertEquals(VfsOutput.Text("true\n"), vfs.read("/button/volume_down/grab"))
 
         hub.setOnline(false)
 
-        assertEquals("false\n", vfs.read("/button/volume_down/grab"))
+        assertEquals(VfsOutput.Text("false\n"), vfs.read("/button/volume_down/grab"))
         assertFalse(hub.press(Button.VOLUME_DOWN))
     }
 
@@ -116,7 +117,7 @@ class ButtonProviderTest {
     @Test
     fun writingAndWatchingNeedAccessibility() {
         val denied = VirtualFileSystem(listOf(ButtonProvider(hub)), PermissionChecker { false })
-        assertEquals("false\n", denied.read("/button/volume_up/grab"))
+        assertEquals(VfsOutput.Text("false\n"), denied.read("/button/volume_up/grab"))
         assertThrows(VfsException.PermissionDeniedException::class.java) {
             denied.write("/button/volume_up/grab", content = "true")
         }

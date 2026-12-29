@@ -2,6 +2,7 @@ package com.kyufie.phonefs.providers
 
 import com.kyufie.phonefs.vfs.ProviderException
 import com.kyufie.phonefs.vfs.VfsException
+import com.kyufie.phonefs.vfs.VfsOutput
 import com.kyufie.phonefs.vfs.VirtualFileSystem
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
@@ -40,10 +41,10 @@ class TileProviderTest {
 
     @Test
     fun defaultsAreExposed() {
-        assertEquals("PhoneFS 2\n", vfs.read("/tile/2/label"))
-        assertEquals("\n", vfs.read("/tile/2/subtitle"))
-        assertEquals("inactive\n", vfs.read("/tile/2/state"))
-        assertEquals("default\n", vfs.read("/tile/2/icon"))
+        assertEquals(VfsOutput.Text("PhoneFS 2\n"), vfs.read("/tile/2/label"))
+        assertEquals(VfsOutput.Text("\n"), vfs.read("/tile/2/subtitle"))
+        assertEquals(VfsOutput.Text("inactive\n"), vfs.read("/tile/2/state"))
+        assertEquals(VfsOutput.Text("default\n"), vfs.read("/tile/2/icon"))
     }
 
     @Test
@@ -57,16 +58,16 @@ class TileProviderTest {
             TileConfig("Desk lamp", "Office", TileState.ACTIVE, TileIcon.LIGHTBULB),
             hub.config(1)
         )
-        assertEquals("PhoneFS 2\n", vfs.read("/tile/2/label"))
+        assertEquals(VfsOutput.Text("PhoneFS 2\n"), vfs.read("/tile/2/label"))
 
         vfs.write("/tile/1/subtitle", content = "")
-        assertEquals("\n", vfs.read("/tile/1/subtitle"))
+        assertEquals(VfsOutput.Text("\n"), vfs.read("/tile/1/subtitle"))
     }
 
     @Test
     fun choicesIgnoreCase() {
         vfs.write("/tile/1/state", content = "ACTIVE")
-        assertEquals("active\n", vfs.read("/tile/1/state"))
+        assertEquals(VfsOutput.Text("active\n"), vfs.read("/tile/1/state"))
     }
 
     @Test

@@ -1,11 +1,14 @@
 package com.kyufie.phonefs.providers
 
+import com.kyufie.phonefs.vfs.OutputFormats
 import com.kyufie.phonefs.vfs.PermissionChecker
 import com.kyufie.phonefs.vfs.VfsException
+import com.kyufie.phonefs.vfs.VfsOutput
 import com.kyufie.phonefs.vfs.VfsPermission
 import com.kyufie.phonefs.vfs.VfsPermissions
 import com.kyufie.phonefs.vfs.VirtualFileSystem
 import com.kyufie.phonefs.vfs.WatchStopReason
+import com.kyufie.phonefs.vfs.WatchableFileNode
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
@@ -21,7 +24,7 @@ class NetProvidersTest {
         var current = ConnectivitySnapshot(
             connected = true,
             validated = true,
-            type = "wifi",
+            type = NetworkTransportType.WIFI,
             metered = false,
             vpn = true,
             interfaceName = "wlan0",
@@ -62,13 +65,13 @@ class NetProvidersTest {
         var supported = true
         var current = WifiSnapshot(
             enabled = true,
-            state = "connected",
+            state = WifiState.CONNECTED,
             ssid = "HomeWifi",
             bssid = "aa:bb:cc:dd:ee:ff",
             rssiDbm = -52,
             linkSpeedMbps = 866,
             frequencyMhz = 5180,
-            security = "wpa3",
+            security = WifiSecurity.WPA3,
             ipAddresses = listOf("192.168.1.42", "fe80::1")
         )
         private val listeners = CopyOnWriteArrayList<() -> Unit>()
@@ -87,7 +90,7 @@ class NetProvidersTest {
         var supported = true
         var basic = BluetoothSnapshot(
             enabled = true,
-            state = "on",
+            state = BluetoothAdapterState.ON,
             name = null,
             connected = false,
             bondedDevices = emptyList(),
@@ -95,21 +98,21 @@ class NetProvidersTest {
         )
         var detailed = BluetoothSnapshot(
             enabled = true,
-            state = "on",
+            state = BluetoothAdapterState.ON,
             name = "Pixel 9",
             connected = true,
             bondedDevices = listOf(
-                BondedBluetoothDevice("11:22:33:44:55:66", "dual", "WH-1000XM5"),
-                BondedBluetoothDevice("AA:BB:CC:DD:EE:FF", "le", "Keychron K2")
+                BondedBluetoothDevice("11:22:33:44:55:66", BluetoothDeviceType.DUAL, "WH-1000XM5"),
+                BondedBluetoothDevice("AA:BB:CC:DD:EE:FF", BluetoothDeviceType.LE, "Keychron K2")
             )
         )
-        var currentScanMode = "connectable"
+        var currentScanMode = BluetoothScanMode.CONNECTABLE
         private val listeners = CopyOnWriteArrayList<() -> Unit>()
 
         override fun isSupported(): Boolean = supported
         override fun basicSnapshot(): BluetoothSnapshot = basic
         override fun detailedSnapshot(): BluetoothSnapshot = detailed
-        override fun scanMode(): String = currentScanMode
+        override fun scanMode(): BluetoothScanMode = currentScanMode
         override fun watch(onChanged: () -> Unit): () -> Unit {
             listeners.add(onChanged)
             return { listeners.remove(onChanged) }
@@ -122,35 +125,35 @@ class NetProvidersTest {
         val snapshots = mutableMapOf<Int?, CellularSnapshot>(
             null to CellularSnapshot(
                 carrier = "T-Mobile",
-                networkType = "nr",
+                networkType = CellularNetworkType.NR,
                 dataEnabled = true,
-                dataState = "connected",
+                dataState = CellularDataState.CONNECTED,
                 signalLevel = 4,
                 roaming = false,
-                simState = "ready",
-                callState = "idle",
+                simState = CellularSimState.READY,
+                callState = CellularCallState.IDLE,
                 ipAddresses = listOf("10.0.0.5")
             ),
             0 to CellularSnapshot(
                 carrier = "T-Mobile",
-                networkType = "nr",
+                networkType = CellularNetworkType.NR,
                 dataEnabled = true,
-                dataState = "connected",
+                dataState = CellularDataState.CONNECTED,
                 signalLevel = 4,
                 roaming = false,
-                simState = "ready",
-                callState = "idle",
+                simState = CellularSimState.READY,
+                callState = CellularCallState.IDLE,
                 ipAddresses = listOf("10.0.0.5")
             ),
             1 to CellularSnapshot(
                 carrier = "AT&T",
-                networkType = "lte",
+                networkType = CellularNetworkType.LTE,
                 dataEnabled = false,
-                dataState = "disconnected",
+                dataState = CellularDataState.DISCONNECTED,
                 signalLevel = 2,
                 roaming = true,
-                simState = "ready",
-                callState = "ringing"
+                simState = CellularSimState.READY,
+                callState = CellularCallState.RINGING
             )
         )
         private val listeners = CopyOnWriteArrayList<Pair<Int?, () -> Unit>>()
@@ -181,15 +184,15 @@ class NetProvidersTest {
 
         val entries = vfs.list("/net").map { it.name }
         assertTrue("README" in entries)
-        assertEquals("true\n", vfs.read("/net/connected"))
-        assertEquals("true\n", vfs.read("/net/validated"))
-        assertEquals("wifi\n", vfs.read("/net/type"))
-        assertEquals("false\n", vfs.read("/net/metered"))
-        assertEquals("true\n", vfs.read("/net/vpn"))
-        assertEquals("false\n", vfs.read("/net/airplane_mode"))
-        assertEquals("wlan0\n", vfs.read("/net/interface"))
-        assertEquals("192.168.1.42 fe80::1\n", vfs.read("/net/ip"))
-        assertEquals("1.1.1.1 8.8.8.8\n", vfs.read("/net/dns"))
+        assertEquals(VfsOutput.Text("true\n"), vfs.read("/net/connected"))
+        assertEquals(VfsOutput.Text("true\n"), vfs.read("/net/validated"))
+        assertEquals(VfsOutput.Text("wifi\n"), vfs.read("/net/type"))
+        assertEquals(VfsOutput.Text("false\n"), vfs.read("/net/metered"))
+        assertEquals(VfsOutput.Text("true\n"), vfs.read("/net/vpn"))
+        assertEquals(VfsOutput.Text("false\n"), vfs.read("/net/airplane_mode"))
+        assertEquals(VfsOutput.Text("wlan0\n"), vfs.read("/net/interface"))
+        assertEquals(VfsOutput.Text("192.168.1.42 fe80::1\n"), vfs.read("/net/ip"))
+        assertEquals(VfsOutput.Text("1.1.1.1 8.8.8.8\n"), vfs.read("/net/dns"))
 
         val values = mutableListOf<String>()
         val started = CountDownLatch(1)
@@ -203,7 +206,7 @@ class NetProvidersTest {
 
         // Duplicate emission should be ignored.
         source.notifyConnectivity()
-        source.current = source.current.copy(type = "cellular")
+        source.current = source.current.copy(type = NetworkTransportType.CELLULAR)
         source.notifyConnectivity()
 
         assertEquals(WatchStopReason.COMPLETED, future.get(2, TimeUnit.SECONDS))
@@ -253,7 +256,7 @@ class NetProvidersTest {
         source.notifyConnectivityUpdate(
             tracker.onCapabilitiesChanged(
                 "net-wifi",
-                ConnectivityCapabilitiesInfo(validated = true, type = "wifi", metered = false, vpn = false)
+                ConnectivityCapabilitiesInfo(validated = true, type = NetworkTransportType.WIFI, metered = false, vpn = false)
             )
         )
 
@@ -265,7 +268,7 @@ class NetProvidersTest {
         source.notifyConnectivityUpdate(
             tracker.onCapabilitiesChanged(
                 "net-cell",
-                ConnectivityCapabilitiesInfo(validated = true, type = "cellular", metered = true, vpn = false)
+                ConnectivityCapabilitiesInfo(validated = true, type = NetworkTransportType.CELLULAR, metered = true, vpn = false)
             )
         )
 
@@ -289,7 +292,7 @@ class NetProvidersTest {
         val source = FakeConnectivitySource()
         source.current = source.current.copy(
             connected = false,
-            type = "none",
+            type = NetworkTransportType.NONE,
             interfaceName = null,
             ipAddresses = emptyList(),
             dnsServers = emptyList()
@@ -352,26 +355,28 @@ class NetProvidersTest {
 
     @Test
     fun `netNode captures initial value before registering watcher`() {
-        var value = "first\n"
+        var value = "first"
         var listener: (() -> Unit)? = null
+        @Suppress("UNCHECKED_CAST")
         val node = netNode(
             doc = "test node",
+            format = OutputFormats.Line(),
             watcher = { onChanged ->
                 // Simulate state changing during watcher registration before callback fires.
-                value = "second\n"
+                value = "second"
                 listener = onChanged
                 onChanged()
                 val unsub: () -> Unit = { listener = null }
                 unsub
             },
             reader = { value }
-        )
+        ) as WatchableFileNode<String>
 
         val emitted = mutableListOf<String>()
         val unsub = node.subscribe { emitted.add(it) }
         unsub()
 
-        assertEquals(listOf("second\n"), emitted)
+        assertEquals(listOf("second"), emitted)
     }
 
     @Test
@@ -381,14 +386,14 @@ class NetProvidersTest {
             drivers = listOf(WifiProvider(source)),
             permissionChecker = checkerFor()
         )
-        assertEquals("true\n", deniedVfs.read("/net/wifi/present"))
-        assertEquals("true\n", deniedVfs.read("/net/wifi/enabled"))
-        assertEquals("connected\n", deniedVfs.read("/net/wifi/state"))
-        assertEquals("-52\n", deniedVfs.read("/net/wifi/rssi"))
-        assertEquals("866\n", deniedVfs.read("/net/wifi/link_speed"))
-        assertEquals("5180\n", deniedVfs.read("/net/wifi/frequency"))
-        assertEquals("wpa3\n", deniedVfs.read("/net/wifi/security"))
-        assertEquals("192.168.1.42 fe80::1\n", deniedVfs.read("/net/wifi/ip"))
+        assertEquals(VfsOutput.Text("true\n"), deniedVfs.read("/net/wifi/present"))
+        assertEquals(VfsOutput.Text("true\n"), deniedVfs.read("/net/wifi/enabled"))
+        assertEquals(VfsOutput.Text("connected\n"), deniedVfs.read("/net/wifi/state"))
+        assertEquals(VfsOutput.Text("-52\n"), deniedVfs.read("/net/wifi/rssi"))
+        assertEquals(VfsOutput.Text("866\n"), deniedVfs.read("/net/wifi/link_speed"))
+        assertEquals(VfsOutput.Text("5180\n"), deniedVfs.read("/net/wifi/frequency"))
+        assertEquals(VfsOutput.Text("wpa3\n"), deniedVfs.read("/net/wifi/security"))
+        assertEquals(VfsOutput.Text("192.168.1.42 fe80::1\n"), deniedVfs.read("/net/wifi/ip"))
         assertThrows(VfsException.PermissionDeniedException::class.java) {
             deniedVfs.read("/net/wifi/ssid")
         }
@@ -400,11 +405,11 @@ class NetProvidersTest {
             drivers = listOf(WifiProvider(source)),
             permissionChecker = checkerFor(VfsPermissions.ACCESS_FINE_LOCATION)
         )
-        assertEquals("HomeWifi\n", grantedVfs.read("/net/wifi/ssid"))
-        assertEquals("aa:bb:cc:dd:ee:ff\n", grantedVfs.read("/net/wifi/bssid"))
+        assertEquals(VfsOutput.Text("HomeWifi\n"), grantedVfs.read("/net/wifi/ssid"))
+        assertEquals(VfsOutput.Text("aa:bb:cc:dd:ee:ff\n"), grantedVfs.read("/net/wifi/bssid"))
 
         source.supported = false
-        assertEquals("false\n", grantedVfs.read("/net/wifi/present"))
+        assertEquals(VfsOutput.Text("false\n"), grantedVfs.read("/net/wifi/present"))
         assertThrows(VfsException.UnsupportedNodeException::class.java) {
             grantedVfs.read("/net/wifi/enabled")
         }
@@ -417,12 +422,12 @@ class NetProvidersTest {
             drivers = listOf(BluetoothProvider(source)),
             permissionChecker = checkerFor()
         )
-        assertEquals("true\n", deniedVfs.read("/net/bluetooth/present"))
-        assertEquals("true\n", deniedVfs.read("/net/bluetooth/enabled"))
-        assertEquals("on\n", deniedVfs.read("/net/bluetooth/state"))
-        assertEquals("192.168.44.10\n", deniedVfs.read("/net/bluetooth/ip"))
+        assertEquals(VfsOutput.Text("true\n"), deniedVfs.read("/net/bluetooth/present"))
+        assertEquals(VfsOutput.Text("true\n"), deniedVfs.read("/net/bluetooth/enabled"))
+        assertEquals(VfsOutput.Text("on\n"), deniedVfs.read("/net/bluetooth/state"))
+        assertEquals(VfsOutput.Text("192.168.44.10\n"), deniedVfs.read("/net/bluetooth/ip"))
         source.basic = source.basic.copy(ipAddresses = emptyList())
-        assertEquals("none\n", deniedVfs.read("/net/bluetooth/ip"))
+        assertEquals(VfsOutput.Text("none\n"), deniedVfs.read("/net/bluetooth/ip"))
         assertThrows(VfsException.PermissionDeniedException::class.java) {
             deniedVfs.read("/net/bluetooth/name")
         }
@@ -437,10 +442,10 @@ class NetProvidersTest {
             drivers = listOf(BluetoothProvider(source)),
             permissionChecker = checkerFor(VfsPermissions.BLUETOOTH_CONNECT)
         )
-        assertEquals("Pixel 9\n", connectOnlyVfs.read("/net/bluetooth/name"))
-        assertEquals("true\n", connectOnlyVfs.read("/net/bluetooth/connected"))
+        assertEquals(VfsOutput.Text("Pixel 9\n"), connectOnlyVfs.read("/net/bluetooth/name"))
+        assertEquals(VfsOutput.Text("true\n"), connectOnlyVfs.read("/net/bluetooth/connected"))
         assertEquals(
-            "11:22:33:44:55:66  dual  WH-1000XM5\nAA:BB:CC:DD:EE:FF  le  Keychron K2\n",
+            VfsOutput.Text("11:22:33:44:55:66  dual  WH-1000XM5\nAA:BB:CC:DD:EE:FF  le  Keychron K2\n"),
             connectOnlyVfs.read("/net/bluetooth/bonded")
         )
         assertThrows(VfsException.PermissionDeniedException::class.java) {
@@ -454,11 +459,11 @@ class NetProvidersTest {
                 VfsPermissions.BLUETOOTH_SCAN
             )
         )
-        assertEquals("Pixel 9\n", grantedVfs.read("/net/bluetooth/name"))
-        assertEquals("connectable\n", grantedVfs.read("/net/bluetooth/scan_mode"))
-        assertEquals("true\n", grantedVfs.read("/net/bluetooth/connected"))
+        assertEquals(VfsOutput.Text("Pixel 9\n"), grantedVfs.read("/net/bluetooth/name"))
+        assertEquals(VfsOutput.Text("connectable\n"), grantedVfs.read("/net/bluetooth/scan_mode"))
+        assertEquals(VfsOutput.Text("true\n"), grantedVfs.read("/net/bluetooth/connected"))
         assertEquals(
-            "11:22:33:44:55:66  dual  WH-1000XM5\nAA:BB:CC:DD:EE:FF  le  Keychron K2\n",
+            VfsOutput.Text("11:22:33:44:55:66  dual  WH-1000XM5\nAA:BB:CC:DD:EE:FF  le  Keychron K2\n"),
             grantedVfs.read("/net/bluetooth/bonded")
         )
         assertThrows(VfsException.UnsupportedWatchException::class.java) {
@@ -471,7 +476,7 @@ class NetProvidersTest {
         }
 
         source.supported = false
-        assertEquals("false\n", deniedVfs.read("/net/bluetooth/present"))
+        assertEquals(VfsOutput.Text("false\n"), deniedVfs.read("/net/bluetooth/present"))
         assertThrows(VfsException.UnsupportedNodeException::class.java) {
             deniedVfs.read("/net/bluetooth/enabled")
         }
@@ -485,19 +490,19 @@ class NetProvidersTest {
             permissionChecker = checkerFor()
         )
         assertEquals(setOf("present", "ip", "sim", "README"), deniedVfs.list("/net/cellular").map { it.name }.toSet())
-        assertEquals("true\n", deniedVfs.read("/net/cellular/present"))
-        assertEquals("10.0.0.5\n", deniedVfs.read("/net/cellular/ip"))
+        assertEquals(VfsOutput.Text("true\n"), deniedVfs.read("/net/cellular/present"))
+        assertEquals(VfsOutput.Text("10.0.0.5\n"), deniedVfs.read("/net/cellular/ip"))
         assertEquals(setOf("present", "default", "0", "1", "README"), deniedVfs.list("/net/cellular/sim").map { it.name }.toSet())
-        assertEquals("true\n", deniedVfs.read("/net/cellular/sim/present"))
-        assertEquals("T-Mobile\n", deniedVfs.read("/net/cellular/sim/default/carrier"))
-        assertEquals("connected\n", deniedVfs.read("/net/cellular/sim/default/data_state"))
-        assertEquals("4\n", deniedVfs.read("/net/cellular/sim/default/signal_level"))
-        assertEquals("false\n", deniedVfs.read("/net/cellular/sim/default/roaming"))
-        assertEquals("ready\n", deniedVfs.read("/net/cellular/sim/default/sim_state"))
+        assertEquals(VfsOutput.Text("true\n"), deniedVfs.read("/net/cellular/sim/present"))
+        assertEquals(VfsOutput.Text("T-Mobile\n"), deniedVfs.read("/net/cellular/sim/default/carrier"))
+        assertEquals(VfsOutput.Text("connected\n"), deniedVfs.read("/net/cellular/sim/default/data_state"))
+        assertEquals(VfsOutput.Text("4\n"), deniedVfs.read("/net/cellular/sim/default/signal_level"))
+        assertEquals(VfsOutput.Text("false\n"), deniedVfs.read("/net/cellular/sim/default/roaming"))
+        assertEquals(VfsOutput.Text("ready\n"), deniedVfs.read("/net/cellular/sim/default/sim_state"))
         assertThrows(VfsException.NotFoundException::class.java) {
             deniedVfs.read("/net/cellular/sim/0/ip")
         }
-        assertEquals("ready\n", deniedVfs.read("/net/cellular/sim/1/sim_state"))
+        assertEquals(VfsOutput.Text("ready\n"), deniedVfs.read("/net/cellular/sim/1/sim_state"))
         for (node in listOf("carrier", "data_state", "signal_level", "roaming", "network_type", "data_enabled", "call_state")) {
             assertThrows(VfsException.PermissionDeniedException::class.java) {
                 deniedVfs.read("/net/cellular/sim/1/$node")
@@ -514,14 +519,14 @@ class NetProvidersTest {
             drivers = listOf(CellularProvider(source)),
             permissionChecker = checkerFor(VfsPermissions.READ_PHONE_STATE)
         )
-        assertEquals("nr\n", grantedVfs.read("/net/cellular/sim/default/network_type"))
-        assertEquals("true\n", grantedVfs.read("/net/cellular/sim/default/data_enabled"))
-        assertEquals("AT&T\n", grantedVfs.read("/net/cellular/sim/1/carrier"))
-        assertEquals("disconnected\n", grantedVfs.read("/net/cellular/sim/1/data_state"))
-        assertEquals("2\n", grantedVfs.read("/net/cellular/sim/1/signal_level"))
-        assertEquals("true\n", grantedVfs.read("/net/cellular/sim/1/roaming"))
-        assertEquals("lte\n", grantedVfs.read("/net/cellular/sim/1/network_type"))
-        assertEquals("ringing\n", grantedVfs.read("/net/cellular/sim/1/call_state"))
+        assertEquals(VfsOutput.Text("nr\n"), grantedVfs.read("/net/cellular/sim/default/network_type"))
+        assertEquals(VfsOutput.Text("true\n"), grantedVfs.read("/net/cellular/sim/default/data_enabled"))
+        assertEquals(VfsOutput.Text("AT&T\n"), grantedVfs.read("/net/cellular/sim/1/carrier"))
+        assertEquals(VfsOutput.Text("disconnected\n"), grantedVfs.read("/net/cellular/sim/1/data_state"))
+        assertEquals(VfsOutput.Text("2\n"), grantedVfs.read("/net/cellular/sim/1/signal_level"))
+        assertEquals(VfsOutput.Text("true\n"), grantedVfs.read("/net/cellular/sim/1/roaming"))
+        assertEquals(VfsOutput.Text("lte\n"), grantedVfs.read("/net/cellular/sim/1/network_type"))
+        assertEquals(VfsOutput.Text("ringing\n"), grantedVfs.read("/net/cellular/sim/1/call_state"))
 
         val values = mutableListOf<String>()
         val started = CountDownLatch(1)
@@ -540,13 +545,13 @@ class NetProvidersTest {
         assertEquals(WatchStopReason.COMPLETED, future.get(2, TimeUnit.SECONDS))
         assertEquals(listOf("3\n"), values)
 
-        source.snapshots[0] = source.snapshots[0]!!.copy(simState = "absent")
-        source.snapshots[1] = source.snapshots[1]!!.copy(simState = "absent")
-        assertEquals("false\n", grantedVfs.read("/net/cellular/sim/present"))
+        source.snapshots[0] = source.snapshots[0]!!.copy(simState = CellularSimState.ABSENT)
+        source.snapshots[1] = source.snapshots[1]!!.copy(simState = CellularSimState.ABSENT)
+        assertEquals(VfsOutput.Text("false\n"), grantedVfs.read("/net/cellular/sim/present"))
 
         source.supported = false
-        assertEquals("false\n", grantedVfs.read("/net/cellular/present"))
-        assertEquals("false\n", grantedVfs.read("/net/cellular/sim/present"))
+        assertEquals(VfsOutput.Text("false\n"), grantedVfs.read("/net/cellular/present"))
+        assertEquals(VfsOutput.Text("false\n"), grantedVfs.read("/net/cellular/sim/present"))
         assertThrows(VfsException.UnsupportedNodeException::class.java) {
             grantedVfs.read("/net/cellular/ip")
         }
