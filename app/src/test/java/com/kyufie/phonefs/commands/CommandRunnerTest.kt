@@ -754,4 +754,149 @@ class CommandRunnerTest {
             runner.complete("echo /screen /battery/cap", cwd = "/", isShell = true).candidates
         )
     }
+
+    @Test
+    fun `semicolon executes multiple statements sequentially in shell and exec modes`() {
+        // Basic chaining with and without surrounding whitespace in both modes
+        for (isShell in listOf(false, true)) {
+            val (res, out, err) = runCmd("echo first; echo second;echo third", isShell = isShell)
+            assertEquals(0, res.exitCode)
+            assertEquals("first\nsecond\nthird\n", out)
+            assertEquals("", err)
+        }
+
+        // Write followed by read in exec mode
+        val (writeReadRes, writeReadOut, writeReadErr) = runCmd(
+            "write /screen/brightness 180; cat /screen/brightness",
+            isShell = false
+        )
+        assertEquals(0, writeReadRes.exitCode)
+        assertEquals("180\n", writeReadOut)
+        assertEquals("", writeReadErr)
+
+        // Trailing semicolon is valid in POSIX
+        val (trailingRes, trailingOut, trailingErr) = runCmd("echo hello; ", isShell = true)
+        assertEquals(0, trailingRes.exitCode)
+        assertEquals("hello\n", trailingOut)
+        assertEquals("", trailingErr)
+
+        // Quoted and escaped semicolons remain literal arguments
+        val (quotedRes, quotedOut, quotedErr) = runCmd(
+            """echo 'a;b' "c;d" e\;f; write /screen/brightness "1;2"""",
+            isShell = false
+        )
+        assertEquals(0, quotedRes.exitCode)
+        assertEquals("a;b c;d e;f\n", quotedOut)
+        assertEquals("", quotedErr)
+        assertEquals(VfsOutput.Text("1;2\n"), vfs.read("/screen/brightness"))
+    }
+
+    @Test
+    fun `semicolon enforces POSIX syntax errors on empty statements`() {
+        for (bad in listOf(";", " ; ", "; echo hi", "echo hi;; echo bye", "echo hi; ; echo bye")) {
+            val (res, out, err) = runCmd(bad, isShell = true)
+            assertEquals("Expected exit code 2 for: $bad", 2, res.exitCode)
+            assertEquals("Expected empty stdout for: $bad", "", out)
+            assertTrue("Expected syntax error in stderr for: $bad", err.contains("Syntax error"))
+        }
+    }
+
+    @Test
+    fun `semicolon propagates cd, continues after errors, and short-circuits on exit or cancel`() {
+        // cd affects subsequent statements in the same line
+        val (cdCatRes, cdCatOut, cdCatErr) = runCmd("cd /battery; cat capacity", isShell = true)
+        assertEquals(0, cdCatRes.exitCode)
+        assertEquals("/battery", cdCatRes.newCwd)
+        assertEquals("90\n", cdCatOut)
+        assertEquals("", cdCatErr)
+
+        // cd update is preserved even if a later statement fails
+        val (cdFailRes, _, cdFailErr) = runCmd("cd /battery; cat missing", isShell = true)
+        assertEquals(1, cdFailRes.exitCode)
+        assertEquals("/battery", cdFailRes.newCwd)
+        assertTrue(cdFailErr.contains("No such file or directory"))
+
+        // Non-zero exit code continues and returns the last statement's exit code
+        val (contOkRes, contOkOut, contOkErr) = runCmd("cat /battery/missing; echo after")
+        assertEquals(0, contOkRes.exitCode)
+        assertEquals("after\n", contOkOut)
+        assertTrue(contOkErr.contains("No such file or directory"))
+
+        val (contFailRes, contFailOut, _) = runCmd("echo ok; cat /battery/missing")
+        assertEquals(1, contFailRes.exitCode)
+        assertEquals("ok\n", contFailOut)
+
+        // exit stops remaining statements immediately
+        val (exitRes, exitOut, _) = runCmd("echo before; exit; echo after", isShell = true)
+        assertEquals(0, exitRes.exitCode)
+        assertTrue(exitRes.shouldExit)
+        assertEquals("before\n", exitOut)
+
+        // Cancellation stops remaining statements immediately
+        val cancelOut = StringWriter()
+        val cancelErr = StringWriter()
+        val cancelReady = java.util.concurrent.CountDownLatch(1)
+        var cancelWatch: (() -> Unit)? = null
+        val watchFuture = java.util.concurrent.CompletableFuture.supplyAsync {
+            runner.execute(
+                "watch /battery/capacity; echo after",
+                "/",
+                true,
+                PrintWriter(cancelOut, true),
+                PrintWriter(cancelErr, true),
+                registerCancel = {
+                    cancelWatch = it
+                    cancelReady.countDown()
+                }
+            )
+        }
+        assertTrue(cancelReady.await(2, java.util.concurrent.TimeUnit.SECONDS))
+        Thread.sleep(30)
+        cancelWatch?.invoke()
+        val watchRes = watchFuture.get(2, java.util.concurrent.TimeUnit.SECONDS)
+        assertEquals(130, watchRes.exitCode)
+        assertEquals("89\n88\n", cancelOut.toString())
+    }
+
+    @Test
+    fun `complete resets context at unquoted semicolons`() {
+        val actionVfs = VirtualFileSystem(listOf(object : VfsDriver {
+            override fun register(registry: VfsRegistry) {
+                registry.registerFile("/battery/capacity", object : ReadableFileNode<Int> {
+                    override val doc = "Capacity"
+                    override val outputFormat = OutputFormats.Integer
+                    override fun readValue() = 90
+                })
+                registry.registerFile("/device/run", object : ActionFileNode {
+                    override val doc = "Run action"
+                    override val outputFormat = OutputFormats.Ok
+                    override val actionArgs = listOf(
+                        ActionArg("message", ArgType.Text(), required = true, doc = "Text"),
+                        ActionArg("mode", ArgType.Choice(listOf("high", "low")), default = "low", doc = "Mode")
+                    )
+                    override fun action(args: com.kyufie.phonefs.vfs.ActionArgs) = ActionOutput.Ok
+                })
+            }
+        }))
+        val r = CommandRunner(actionVfs)
+
+        val afterSpace = r.complete("ls; c", cwd = "/", isShell = true)
+        assertEquals(4, afterSpace.prefixStart)
+        assertEquals(listOf("cat", "cd", "clear"), afterSpace.candidates)
+
+        val rightAfterSemi = r.complete("ls;", cwd = "/", isShell = true)
+        assertEquals(3, rightAfterSemi.prefixStart)
+        assertTrue(rightAfterSemi.candidates.containsAll(listOf("cat", "cd", "ls", "write")))
+
+        val argAfterSemi = r.complete("cd /battery; cat /battery/cap", cwd = "/", isShell = true)
+        assertEquals(17, argAfterSemi.prefixStart)
+        assertEquals(listOf("/battery/capacity"), argAfterSemi.candidates)
+
+        val actionAfterSemi = r.complete("ls; action /device/run hello mode=h", cwd = "/", isShell = true)
+        assertEquals(listOf("high"), actionAfterSemi.candidates)
+
+        val quotedSemi = r.complete("echo 'a;b' /bat", cwd = "/", isShell = true)
+        assertEquals(11, quotedSemi.prefixStart)
+        assertEquals(listOf("/battery/"), quotedSemi.candidates)
+    }
 }

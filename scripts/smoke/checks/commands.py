@@ -42,6 +42,31 @@ def _check_interactive_shell(ctx: SmokeContext) -> None:
     for token in ("phonefs restricted shell", "cd", "clear", "exit", "capacity"):
         ctx.assert_in(token, out.stdout, "interactive shell stdout")
 
+    inline_shell = ctx.ssh.exec_shell(["cd /battery; cat capacity", "echo done; exit", "echo unreachable"])
+    ctx.assert_eq(inline_shell.exit_code, 0, "inline semicolon shell exit code")
+    ctx.assert_in("done", inline_shell.stdout, "inline semicolon shell stdout")
+    ctx.assert_true("unreachable" not in inline_shell.stdout, "exit short-circuited remaining statements")
+
+
+def _check_exec_semicolon(ctx: SmokeContext) -> None:
+    chained = ctx.exec("echo first; echo second;")
+    ctx.assert_eq(chained.exit_code, 0, "exec semicolon exit code")
+    ctx.assert_eq(chained.stdout, "first\nsecond\n", "exec semicolon stdout")
+
+    quoted = ctx.exec("""echo 'a;b' "c;d" e\\;f""")
+    ctx.assert_eq(quoted.exit_code, 0, "quoted semicolon exit code")
+    ctx.assert_eq(quoted.stdout, "a;b c;d e;f\n", "quoted semicolon stdout")
+
+    cont = ctx.exec("cat /does/not/exist; echo recovered")
+    ctx.assert_eq(cont.exit_code, 0, "semicolon continues after failure and returns last exit code")
+    ctx.assert_eq(cont.stdout, "recovered\n", "semicolon recovery stdout")
+    ctx.assert_in("No such file or directory", cont.stderr, "semicolon recovery stderr")
+
+    syntax_err = ctx.exec("echo hi;; echo bye")
+    ctx.assert_eq(syntax_err.exit_code, 2, "empty semicolon statement exit code")
+    ctx.assert_eq(syntax_err.stdout, "", "empty semicolon statement stdout")
+    ctx.assert_in("Syntax error", syntax_err.stderr, "empty semicolon statement stderr")
+
 
 def _check_readmes_recursive(ctx: SmokeContext) -> None:
     queue = ["/"]
@@ -253,6 +278,7 @@ def _check_globbing(ctx: SmokeContext) -> None:
 def run(ctx: SmokeContext) -> None:
     ctx.check("commands", "help and root tree", lambda: _check_help_and_root(ctx))
     ctx.check("commands", "interactive shell cd/ls/exit", lambda: _check_interactive_shell(ctx))
+    ctx.check("commands", "inline semicolon statements", lambda: _check_exec_semicolon(ctx))
     ctx.check("commands", "globbing and echo", lambda: _check_globbing(ctx))
     ctx.check("commands", "recursive README validation", lambda: _check_readmes_recursive(ctx))
     ctx.check("commands", "error codes and invalid syntax", lambda: _check_negative_commands(ctx))

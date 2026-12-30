@@ -7,7 +7,8 @@ internal class LexToken(val parts: List<LexPart>) {
 }
 
 internal object CommandParser {
-    private fun lexRich(input: String): List<LexToken> {
+    private fun lexRich(input: String, splitStatements: Boolean): List<List<LexToken>> {
+        val statements = mutableListOf<List<LexToken>>()
         val tokens = mutableListOf<LexToken>()
         val parts = mutableListOf<LexPart>()
         val current = StringBuilder()
@@ -80,6 +81,16 @@ internal object CommandParser {
                     inDoubleQuote = true
                     tokenStarted = true
                 }
+                splitStatements && ch == ';' -> {
+                    if (tokenStarted) {
+                        flushToken()
+                    }
+                    if (tokens.isEmpty()) {
+                        throw CommandParseException("Syntax error near unexpected token ';'")
+                    }
+                    statements.add(tokens.toList())
+                    tokens.clear()
+                }
                 ch.isWhitespace() -> {
                     if (tokenStarted) {
                         flushToken()
@@ -99,12 +110,19 @@ internal object CommandParser {
         if (tokenStarted) {
             flushToken()
         }
-        return tokens
+        if (tokens.isNotEmpty()) {
+            statements.add(tokens.toList())
+        }
+        return statements
     }
 
-    fun parseTokens(input: String): List<LexToken> = lexRich(input)
+    fun parseStatements(input: String): List<List<LexToken>> =
+        lexRich(input, splitStatements = true)
+
+    fun parseTokens(input: String): List<LexToken> =
+        lexRich(input, splitStatements = false).firstOrNull() ?: emptyList()
 
     fun parseCommand(input: String): ParsedCommand = ParsedCommand(tokenize(input))
 
-    fun tokenize(input: String): List<String> = lexRich(input).map { it.text }
+    fun tokenize(input: String): List<String> = parseTokens(input).map { it.text }
 }

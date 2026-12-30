@@ -7,6 +7,7 @@ import com.kyufie.phonefs.vfs.VirtualFileSystem
 import java.io.OutputStream
 import java.io.PrintWriter
 import java.util.concurrent.CancellationException
+import java.util.concurrent.atomic.AtomicBoolean
 
 class CommandParseException(message: String) : Exception(message)
 
@@ -42,22 +43,75 @@ class CommandRunner(private val vfs: VirtualFileSystem) {
         supportsColor: Boolean = false,
         registerCancel: (() -> Unit) -> Unit = {}
     ): CommandResult {
-        val tokens = try {
-            CommandParser.parseTokens(rawLine)
+        val statements = try {
+            CommandParser.parseStatements(rawLine)
         } catch (e: CommandParseException) {
             stderr.println(e.message ?: "Syntax error")
             stderr.flush()
             return CommandResult(exitCode = 2)
         }
 
-        if (tokens.isEmpty()) {
+        if (statements.isEmpty()) {
             return CommandResult(exitCode = 0)
         }
 
+        var currentCwd = cwd
+        var latestNewCwd: String? = null
+        var lastExitCode = 0
+        var shouldExit = false
+
+        for (tokens in statements) {
+            val cancelled = AtomicBoolean(false)
+            val result = executeStatement(
+                tokens = tokens,
+                cwd = currentCwd,
+                isShell = isShell,
+                stdout = stdout,
+                stderr = stderr,
+                rawStdout = rawStdout,
+                supportsColor = supportsColor,
+                registerCancel = { hook ->
+                    registerCancel {
+                        cancelled.set(true)
+                        hook()
+                    }
+                }
+            )
+            lastExitCode = result.exitCode
+            result.newCwd?.let {
+                currentCwd = it
+                latestNewCwd = it
+            }
+            if (result.shouldExit) {
+                shouldExit = true
+                break
+            }
+            if (cancelled.get() || result.exitCode == 130 || Thread.currentThread().isInterrupted) {
+                break
+            }
+        }
+
+        return CommandResult(
+            exitCode = lastExitCode,
+            newCwd = latestNewCwd,
+            shouldExit = shouldExit
+        )
+    }
+
+    private fun executeStatement(
+        tokens: List<LexToken>,
+        cwd: String,
+        isShell: Boolean,
+        stdout: PrintWriter,
+        stderr: PrintWriter,
+        rawStdout: OutputStream?,
+        supportsColor: Boolean,
+        registerCancel: (() -> Unit) -> Unit
+    ): CommandResult {
         val cmd = tokens[0].text
         val args = tokens.drop(1)
         return try {
-            val result = when (cmd) {
+            when (cmd) {
                 "ls" -> handlers.handleLs(args, cwd, stdout, stderr, useColor = supportsColor)
                 "cat" -> handlers.handleCat(args, cwd, stdout, rawStdout, stderr)
                 "write" -> handlers.handleWrite(args, cwd, stderr)
@@ -95,7 +149,6 @@ class CommandRunner(private val vfs: VirtualFileSystem) {
                     CommandResult(exitCode = 127)
                 }
             }
-            result
         } catch (e: GlobException) {
             stderr.println(e.message)
             CommandResult(exitCode = 1)

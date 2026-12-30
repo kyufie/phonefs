@@ -26,7 +26,9 @@ internal class CommandCompleter(private val vfs: VirtualFileSystem) {
         }
 
         if (context.firstToken == "action" && context.tokenIndex >= 2) {
-            val prior = CommandParser.tokenize(lineBeforeCursor.substring(0, context.tokenStart))
+            val prior = CommandParser.tokenize(
+                lineBeforeCursor.substring(context.statementStart, context.tokenStart)
+            )
             val path = prior.getOrNull(1) ?: return CompletionResult(context.tokenStart, emptyList())
             val specs = try { vfs.actionArgs(path, cwd) } catch (_: VfsException) {
                 return CompletionResult(context.tokenStart, emptyList())
@@ -100,6 +102,7 @@ internal class CommandCompleter(private val vfs: VirtualFileSystem) {
         val token: String,
         val tokenIndex: Int,
         val firstToken: String,
+        val statementStart: Int,
     )
 
     private fun parseCompletionContext(lineBeforeCursor: String): CompletionContext {
@@ -107,19 +110,28 @@ internal class CommandCompleter(private val vfs: VirtualFileSystem) {
         val len = lineBeforeCursor.length
         var tokenIndex = 0
         var firstToken = ""
+        var statementStart = 0
 
         while (i < len) {
             while (i < len && lineBeforeCursor[i].isWhitespace()) {
                 i++
             }
             if (i >= len) {
-                return CompletionContext(len, "", tokenIndex, firstToken)
+                return CompletionContext(len, "", tokenIndex, firstToken, statementStart)
+            }
+            if (lineBeforeCursor[i] == ';') {
+                i++
+                tokenIndex = 0
+                firstToken = ""
+                statementStart = i
+                continue
             }
 
             val start = i
             val current = StringBuilder()
             var inSingleQuote = false
             var inDoubleQuote = false
+            var hitSeparator = false
 
             while (i < len) {
                 val ch = lineBeforeCursor[i]
@@ -151,6 +163,11 @@ internal class CommandCompleter(private val vfs: VirtualFileSystem) {
                     }
                     ch == '\'' -> inSingleQuote = true
                     ch == '"' -> inDoubleQuote = true
+                    ch == ';' -> {
+                        hitSeparator = true
+                        i++
+                        break
+                    }
                     ch == '>' -> {
                         current.append(ch)
                     }
@@ -160,8 +177,15 @@ internal class CommandCompleter(private val vfs: VirtualFileSystem) {
                 i++
             }
 
+            if (hitSeparator) {
+                tokenIndex = 0
+                firstToken = ""
+                statementStart = i
+                continue
+            }
+
             if (i == len) {
-                return CompletionContext(start, current.toString(), tokenIndex, firstToken)
+                return CompletionContext(start, current.toString(), tokenIndex, firstToken, statementStart)
             }
 
             if (tokenIndex == 0) {
@@ -170,7 +194,7 @@ internal class CommandCompleter(private val vfs: VirtualFileSystem) {
             tokenIndex++
         }
 
-        return CompletionContext(len, "", tokenIndex, firstToken)
+        return CompletionContext(len, "", tokenIndex, firstToken, statementStart)
     }
 
     private fun formatCompletedPath(path: String): String {
