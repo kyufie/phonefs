@@ -7,9 +7,9 @@ import com.kyufie.phonefs.vfs.VfsException
 import com.kyufie.phonefs.vfs.VirtualFileSystem
 
 internal class CommandCompleter(private val vfs: VirtualFileSystem) {
-    private val EXEC_COMMANDS = listOf("ls", "cat", "write", "watch", "action", "help")
+    private val EXEC_COMMANDS = listOf("ls", "cat", "write", "watch", "action", "echo", "help")
     private val SHELL_COMMANDS = EXEC_COMMANDS + listOf("cd", "clear", "exit")
-    private val PATH_COMMANDS = setOf("ls", "cat", "write", "watch", "action", "cd")
+    private val PATH_COMMANDS = setOf("ls", "cat", "write", "watch", "action", "echo", "cd")
 
 
     fun complete(
@@ -56,7 +56,7 @@ internal class CommandCompleter(private val vfs: VirtualFileSystem) {
         if (context.firstToken !in PATH_COMMANDS) {
             return CompletionResult(prefixStart = context.tokenStart, candidates = emptyList())
         }
-        if (context.tokenIndex > 1 && context.firstToken != "cat") {
+        if (context.tokenIndex > 1 && context.firstToken !in setOf("cat", "ls", "echo")) {
             return CompletionResult(prefixStart = context.tokenStart, candidates = emptyList())
         }
 

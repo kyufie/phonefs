@@ -1,14 +1,42 @@
 package com.kyufie.phonefs.commands
 
+internal data class LexPart(val text: String, val quoted: Boolean)
+
+internal class LexToken(val parts: List<LexPart>) {
+    val text: String = parts.joinToString("") { it.text }
+}
+
 internal object CommandParser {
-    private fun lex(input: String): List<String> {
-        val tokens = mutableListOf<String>()
+    private fun lexRich(input: String): List<LexToken> {
+        val tokens = mutableListOf<LexToken>()
+        val parts = mutableListOf<LexPart>()
         val current = StringBuilder()
+        var currentQuoted = false
         var inSingleQuote = false
         var inDoubleQuote = false
         var tokenStarted = false
         var i = 0
         val len = input.length
+
+        fun appendChar(ch: Char, quoted: Boolean) {
+            if (current.isNotEmpty() && currentQuoted != quoted) {
+                parts.add(LexPart(current.toString(), currentQuoted))
+                current.setLength(0)
+            }
+            currentQuoted = quoted
+            current.append(ch)
+            tokenStarted = true
+        }
+
+        fun flushToken() {
+            if (current.isNotEmpty()) {
+                parts.add(LexPart(current.toString(), currentQuoted))
+                current.setLength(0)
+            }
+            tokens.add(LexToken(parts.toList()))
+            parts.clear()
+            tokenStarted = false
+        }
 
         while (i < len) {
             val ch = input[i]
@@ -17,7 +45,7 @@ internal object CommandParser {
                     if (ch == '\'') {
                         inSingleQuote = false
                     } else {
-                        current.append(ch)
+                        appendChar(ch, quoted = true)
                     }
                 }
                 inDoubleQuote -> {
@@ -29,21 +57,20 @@ internal object CommandParser {
                             }
                             val next = input[i + 1]
                             if (next == '"' || next == '\\' || next == '$' || next == '`') {
-                                current.append(next)
+                                appendChar(next, quoted = true)
                                 i++
                             } else {
-                                current.append(ch)
+                                appendChar(ch, quoted = true)
                             }
                         }
-                        else -> current.append(ch)
+                        else -> appendChar(ch, quoted = true)
                     }
                 }
                 ch == '\\' -> {
                     if (i + 1 >= len) {
                         throw CommandParseException("Trailing backslash")
                     }
-                    current.append(input[++i])
-                    tokenStarted = true
+                    appendChar(input[++i], quoted = true)
                 }
                 ch == '\'' -> {
                     inSingleQuote = true
@@ -55,15 +82,10 @@ internal object CommandParser {
                 }
                 ch.isWhitespace() -> {
                     if (tokenStarted) {
-                        tokens.add(current.toString())
-                        current.setLength(0)
-                        tokenStarted = false
+                        flushToken()
                     }
                 }
-                else -> {
-                    current.append(ch)
-                    tokenStarted = true
-                }
+                else -> appendChar(ch, quoted = false)
             }
             i++
         }
@@ -75,14 +97,14 @@ internal object CommandParser {
             throw CommandParseException("Unterminated double quote")
         }
         if (tokenStarted) {
-            tokens.add(current.toString())
+            flushToken()
         }
         return tokens
     }
 
-    fun parseCommand(input: String): ParsedCommand {
-        return ParsedCommand(lex(input))
-    }
+    fun parseTokens(input: String): List<LexToken> = lexRich(input)
 
-    fun tokenize(input: String): List<String> = lex(input)
+    fun parseCommand(input: String): ParsedCommand = ParsedCommand(tokenize(input))
+
+    fun tokenize(input: String): List<String> = lexRich(input).map { it.text }
 }

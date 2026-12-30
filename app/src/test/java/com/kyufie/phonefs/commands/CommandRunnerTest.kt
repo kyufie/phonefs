@@ -134,7 +134,8 @@ class CommandRunnerTest {
 
         val (helpRes, helpOut, _) = runCmd("help")
         assertEquals(0, helpRes.exitCode)
-        assertTrue(helpOut.contains("ls [path]"))
+        assertTrue(helpOut.contains("ls [path(s)]"))
+        assertTrue(helpOut.contains("echo [args...]"))
         assertTrue(helpOut.contains("watch [opts] <path>"))
     }
 
@@ -252,7 +253,7 @@ class CommandRunnerTest {
         assertEquals(1, roRes.exitCode)
         assertTrue(roErr.contains("does not support write"))
 
-        assertEquals(127, runCmd("echo hello").first.exitCode)
+        assertEquals(127, runCmd("bogus hello").first.exitCode)
         val (plainTextRes, _, plainTextErr) = runCmd("write /screen/brightness 80 > /screen/brightness")
         assertEquals(0, plainTextRes.exitCode)
         assertEquals("", plainTextErr)
@@ -465,6 +466,292 @@ class CommandRunnerTest {
         val (fileRes, fileOut, _) = runCmd("ls /battery", supportsColor = true)
         assertEquals(0, fileRes.exitCode)
         assertEquals("README\ncapacity\n", fileOut)
+    }
 
+    @Test
+    fun `globbing expands cat and ls patterns and enforces zsh no-match`() {
+        val treeVfs = VirtualFileSystem(
+            listOf(
+                object : VfsDriver {
+                    override fun register(registry: VfsRegistry) {
+                        registry.registerFile("/battery/capacity", object : ReadableFileNode<Int> {
+                            override val doc = "Battery capacity"
+                            override val outputFormat = OutputFormats.Integer
+                            override fun readValue(): Int = 90
+                        })
+                        registry.registerFile("/battery/status", object : ReadableFileNode<String> {
+                            override val doc = "Battery status"
+                            override val outputFormat = OutputFormats.Line()
+                            override fun readValue(): String = "charging"
+                        })
+                        registry.registerFile("/sensor/accel/present", object : ReadableFileNode<Boolean> {
+                            override val doc = "Accelerometer present"
+                            override val outputFormat = OutputFormats.Bool
+                            override fun readValue(): Boolean = true
+                        })
+                        registry.registerFile("/sensor/light/present", object : ReadableFileNode<Boolean> {
+                            override val doc = "Light sensor present"
+                            override val outputFormat = OutputFormats.Bool
+                            override fun readValue(): Boolean = false
+                        })
+                        registry.registerFile("/tile/1/label", object : ReadableFileNode<String>, com.kyufie.phonefs.vfs.WritableFileNode<String> {
+                            override val doc = "Tile 1 label"
+                            override val outputFormat = OutputFormats.Line()
+                            private var label = "one"
+                            override fun readValue(): String = label
+                            override fun validateInput(content: String): String = content
+                            override fun writeValue(value: String) { label = value }
+                        })
+                        registry.registerFile("/tile/2/label", object : ReadableFileNode<String>, com.kyufie.phonefs.vfs.WritableFileNode<String> {
+                            override val doc = "Tile 2 label"
+                            override val outputFormat = OutputFormats.Line()
+                            private var label = "two"
+                            override fun readValue(): String = label
+                            override fun validateInput(content: String): String = content
+                            override fun writeValue(value: String) { label = value }
+                        })
+                        registry.registerFile("/tile/3/label", object : ReadableFileNode<String> {
+                            override val doc = "Tile 3 label"
+                            override val outputFormat = OutputFormats.Line()
+                            override fun readValue(): String = "three"
+                        })
+                    }
+                }
+            )
+        )
+        val r = CommandRunner(treeVfs)
+
+        fun exec(cmd: String, cwd: String = "/", isShell: Boolean = false): Triple<CommandResult, String, String> {
+            val out = StringWriter()
+            val err = StringWriter()
+            val res = r.execute(cmd, cwd, isShell, PrintWriter(out, true), PrintWriter(err, true))
+            return Triple(res, out.toString(), err.toString())
+        }
+
+        // * matches README too (POSIX-consistent); [a-z]* skips uppercase README
+        val (catAllRes, catAllOut, _) = exec("cat /battery/*")
+        assertEquals(0, catAllRes.exitCode)
+        assertTrue(catAllOut.contains("Capabilities:"))
+        assertTrue(catAllOut.contains("90\ncharging\n"))
+
+        val (catLowerRes, catLowerOut, _) = exec("cat /battery/[a-z]*")
+        assertEquals(0, catLowerRes.exitCode)
+        assertEquals("90\ncharging\n", catLowerOut)
+
+        // Multi-segment, ?, and character classes
+        val (sensorRes, sensorOut, _) = exec("cat /sensor/*/present")
+        assertEquals(0, sensorRes.exitCode)
+        assertEquals("true\nfalse\n", sensorOut)
+
+        val (tileClassRes, tileClassOut, _) = exec("cat /tile/[1-2]/label")
+        assertEquals(0, tileClassRes.exitCode)
+        assertEquals("one\ntwo\n", tileClassOut)
+
+        val (tileNegRes, tileNegOut, _) = exec("cat /tile/[!12]/label")
+        assertEquals(0, tileNegRes.exitCode)
+        assertEquals("three\n", tileNegOut)
+
+        val (qRes, qOut, _) = exec("cat /tile/?/label")
+        assertEquals(0, qRes.exitCode)
+        assertEquals("one\ntwo\nthree\n", qOut)
+
+        // Relative glob from cwd and parent traversal
+        val (relRes, relOut, _) = exec("cat [a-z]*", cwd = "/battery", isShell = true)
+        assertEquals(0, relRes.exitCode)
+        assertEquals("90\ncharging\n", relOut)
+
+        val (dotDotRes, dotDotOut, _) = exec("cat ../tile/1/l*", cwd = "/battery", isShell = true)
+        assertEquals(0, dotDotRes.exitCode)
+        assertEquals("one\n", dotDotOut)
+
+        // Single-segment only: * does not cross '/'
+        val (singleSegRes, _, singleSegErr) = exec("cat /sensor/*present")
+        assertEquals(1, singleSegRes.exitCode)
+        assertTrue(singleSegErr.contains("No matches found: /sensor/*present"))
+
+        // Zsh failglob aborts before running command
+        val (noMatchRes, noMatchOut, noMatchErr) = exec("cat /battery/capacity /battery/nope*")
+        assertEquals(1, noMatchRes.exitCode)
+        assertEquals("", noMatchOut)
+        assertTrue(noMatchErr.contains("No matches found: /battery/nope*"))
+
+        // ls supports single file, globbed files, trailing '/' dirs, and multi-target headers
+        val (lsFileRes, lsFileOut, _) = exec("ls /battery/capacity")
+        assertEquals(0, lsFileRes.exitCode)
+        assertEquals("/battery/capacity\n", lsFileOut)
+
+        val (lsGlobFilesRes, lsGlobFilesOut, _) = exec("ls /battery/[a-z]*")
+        assertEquals(0, lsGlobFilesRes.exitCode)
+        assertEquals("/battery/capacity\n/battery/status\n", lsGlobFilesOut)
+
+        val (lsDirsRes, lsDirsOut, _) = exec("ls /sensor/*/")
+        assertEquals(0, lsDirsRes.exitCode)
+        assertEquals("/sensor/accel/:\nREADME\npresent\n\n/sensor/light/:\nREADME\npresent\n", lsDirsOut)
+
+        // Tab-completion for ls supports multiple args
+        assertEquals(
+            listOf("/tile/1/", "/tile/2/", "/tile/3/"),
+            r.complete("ls /battery /tile/", "/", isShell = true).candidates
+        )
+    }
+
+    @Test
+    fun `quoting suppresses globbing and write or action values are never globbed`() {
+        var lastActionArg = ""
+        val customVfs = VirtualFileSystem(
+            listOf(
+                object : VfsDriver {
+                    override fun register(registry: VfsRegistry) {
+                        registry.registerFile("/screen/brightness", object : ReadableFileNode<String>, com.kyufie.phonefs.vfs.WritableFileNode<String> {
+                            override val doc = "Brightness"
+                            override val outputFormat = OutputFormats.Line()
+                            private var v = "50"
+                            override fun readValue(): String = v
+                            override fun validateInput(content: String): String = content
+                            override fun writeValue(value: String) { v = value }
+                        })
+                        registry.registerFile("/screen/auto", object : ReadableFileNode<String> {
+                            override val doc = "Auto brightness"
+                            override val outputFormat = OutputFormats.Line()
+                            override fun readValue(): String = "false"
+                        })
+                        registry.registerFile("/device/notify", object : ActionFileNode {
+                            override val doc = "Send notification"
+                            override val outputFormat = OutputFormats.Ok
+                            override val actionArgs = listOf(ActionArg("text", ArgType.Text(), required = true, doc = "Text"))
+                            override fun action(args: com.kyufie.phonefs.vfs.ActionArgs): ActionOutput {
+                                lastActionArg = args.string("text")
+                                return ActionOutput.Ok
+                            }
+                        })
+                    }
+                }
+            )
+        )
+        val r = CommandRunner(customVfs)
+
+        fun exec(cmd: String, cwd: String = "/", isShell: Boolean = false): Triple<CommandResult, String, String> {
+            val out = StringWriter()
+            val err = StringWriter()
+            val res = r.execute(cmd, cwd, isShell, PrintWriter(out, true), PrintWriter(err, true))
+            return Triple(res, out.toString(), err.toString())
+        }
+
+        // Quoted/escaped globs stay literal (fail with NotFoundException rather than expanding)
+        for (literalCmd in listOf("""cat "/screen/*"""", """cat '/screen/*'""", """cat /screen/\*""")) {
+            val (res, _, err) = exec(literalCmd)
+            assertEquals(1, res.exitCode)
+            assertTrue(err.contains("/screen/*: No such file or directory"))
+        }
+
+        // Mixed quoted prefix + unquoted glob expands
+        val (mixedRes, mixedOut, _) = exec("""cat "/screen/"[a-z]*""")
+        assertEquals(0, mixedRes.exitCode)
+        assertEquals("false\n50\n", mixedOut)
+
+        // Single-target commands expand unique glob
+        val (cdOk, _, _) = exec("cd /scr*", isShell = true)
+        assertEquals(0, cdOk.exitCode)
+        assertEquals("/screen", cdOk.newCwd)
+
+        val (writeOk, _, _) = exec("write /screen/bright* *")
+        assertEquals(0, writeOk.exitCode)
+        assertEquals(VfsOutput.Text("*\n"), customVfs.read("/screen/brightness"))
+
+        val (actionOk, actionOut, _) = exec("action /device/not* hello*")
+        assertEquals(0, actionOk.exitCode)
+        assertEquals("ok\n", actionOut)
+        assertEquals("hello*", lastActionArg)
+
+        // Ambiguous globs fail on single-target commands
+        val (ambigWrite, _, ambigWriteErr) = exec("write /screen/[a-z]* 10")
+        assertEquals(1, ambigWrite.exitCode)
+        assertTrue(ambigWriteErr.contains("Ambiguous match"))
+
+        val (ambigWatch, _, ambigWatchErr) = exec("watch -1 /screen/[a-z]*")
+        assertEquals(1, ambigWatch.exitCode)
+        assertTrue(ambigWatchErr.contains("Ambiguous match"))
+    }
+
+    @Test
+    fun `globbing respects access scope visibility`() {
+        val scopedVfs = VirtualFileSystem(
+            listOf(
+                object : VfsDriver {
+                    override fun register(registry: VfsRegistry) {
+                        registry.registerFile("/battery/capacity", object : ReadableFileNode<Int> {
+                            override val doc = "Capacity"
+                            override val outputFormat = OutputFormats.Integer
+                            override fun readValue(): Int = 80
+                        })
+                        registry.registerFile("/battery/voltage", object : ReadableFileNode<Int> {
+                            override val doc = "Voltage"
+                            override val outputFormat = OutputFormats.Integer
+                            override fun readValue(): Int = 4100
+                        })
+                        registry.registerFile("/screen/brightness", object : ReadableFileNode<Int> {
+                            override val doc = "Brightness"
+                            override val outputFormat = OutputFormats.Integer
+                            override fun readValue(): Int = 100
+                        })
+                    }
+                }
+            )
+        )
+        val scope = com.kyufie.phonefs.vfs.AccessScope.parse("r:/battery/capacity")
+        val scopedRunner = CommandRunner(scopedVfs).restrictedTo(scope)
+
+        val out = StringWriter()
+        val err = StringWriter()
+        val res = scopedRunner.execute("cat /battery/[a-z]*", "/", false, PrintWriter(out, true), PrintWriter(err, true))
+        assertEquals(0, res.exitCode)
+        assertEquals("80\n", out.toString())
+        assertEquals("", err.toString())
+
+        val hiddenOut = StringWriter()
+        val hiddenErr = StringWriter()
+        val hiddenRes = scopedRunner.execute("cat /screen/*", "/", false, PrintWriter(hiddenOut, true), PrintWriter(hiddenErr, true))
+        assertEquals(1, hiddenRes.exitCode)
+        assertTrue(hiddenErr.toString().contains("No matches found: /screen/*"))
+    }
+
+    @Test
+    fun `echo prints literal and glob-expanded args in shell and exec modes`() {
+        val (emptyRes, emptyOut, emptyErr) = runCmd("echo")
+        assertEquals(0, emptyRes.exitCode)
+        assertEquals("\n", emptyOut)
+        assertEquals("", emptyErr)
+
+        // Flag-free: -n and -1 print literally
+        val (flagRes, flagOut, _) = runCmd("echo -n -1 hello", isShell = true)
+        assertEquals(0, flagRes.exitCode)
+        assertEquals("-n -1 hello\n", flagOut)
+
+        // Glob expansion in exec and shell modes
+        val (globRes, globOut, _) = runCmd("echo /battery/[a-z]*")
+        assertEquals(0, globRes.exitCode)
+        assertEquals("/battery/capacity\n", globOut)
+
+        val (relRes, relOut, _) = runCmd("echo *", cwd = "/battery", isShell = true)
+        assertEquals(0, relRes.exitCode)
+        assertEquals("README capacity\n", relOut)
+
+        // Quoted/escaped globs stay literal
+        val (quotedRes, quotedOut, _) = runCmd("""echo '/battery/*' "/battery/*" /battery/\*""")
+        assertEquals(0, quotedRes.exitCode)
+        assertEquals("/battery/* /battery/* /battery/*\n", quotedOut)
+
+        // Unmatched glob fails zsh-style before printing anything
+        val (noMatchRes, noMatchOut, noMatchErr) = runCmd("echo /battery/capacity /battery/nope*")
+        assertEquals(1, noMatchRes.exitCode)
+        assertEquals("", noMatchOut)
+        assertTrue(noMatchErr.contains("No matches found: /battery/nope*"))
+
+        // Command & multi-arg path completion for echo
+        assertEquals(listOf("echo"), runner.complete("ec", cwd = "/", isShell = false).candidates)
+        assertEquals(
+            listOf("/battery/capacity"),
+            runner.complete("echo /screen /battery/cap", cwd = "/", isShell = true).candidates
+        )
     }
 }

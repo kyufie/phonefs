@@ -14,18 +14,72 @@ import kotlin.math.roundToLong
 
 internal class CommandHandlers(private val vfs: VirtualFileSystem) {
 
+    private val glob = GlobExpander(vfs)
+
     fun handleLs(
-        args: List<String>,
+        args: List<LexToken>,
         cwd: String,
         stdout: PrintWriter,
         stderr: PrintWriter,
         useColor: Boolean = false
     ): CommandResult {
-        if (args.size > 1) {
-            stderr.println("Usage: ls [path]")
-            return CommandResult(exitCode = 2)
+        val targets = if (args.isEmpty()) listOf(cwd) else glob.expandAll(args, cwd)
+        if (targets.size == 1) {
+            val target = targets[0]
+            when (vfs.nodeType(target, cwd)) {
+                NodeType.DIRECTORY -> printDirectoryEntries(target, cwd, stdout, useColor)
+                NodeType.FILE -> stdout.println(target)
+            }
+            return CommandResult(exitCode = 0)
         }
-        val target = args.firstOrNull() ?: cwd
+
+        val files = mutableListOf<String>()
+        val dirs = mutableListOf<String>()
+        var exitCode = 0
+        for (target in targets) {
+            try {
+                when (vfs.nodeType(target, cwd)) {
+                    NodeType.FILE -> files.add(target)
+                    NodeType.DIRECTORY -> dirs.add(target)
+                }
+            } catch (e: VfsException) {
+                stderr.println(e.message)
+                exitCode = 1
+            } catch (e: ProviderException) {
+                stderr.println(e.message)
+                exitCode = 1
+            }
+        }
+
+        for (file in files) {
+            stdout.println(file)
+        }
+        var printedSection = files.isNotEmpty()
+        for (dir in dirs) {
+            if (printedSection) {
+                stdout.println()
+            }
+            stdout.println("$dir:")
+            try {
+                printDirectoryEntries(dir, cwd, stdout, useColor)
+            } catch (e: VfsException) {
+                stderr.println(e.message)
+                exitCode = 1
+            } catch (e: ProviderException) {
+                stderr.println(e.message)
+                exitCode = 1
+            }
+            printedSection = true
+        }
+        return CommandResult(exitCode = exitCode)
+    }
+
+    private fun printDirectoryEntries(
+        target: String,
+        cwd: String,
+        stdout: PrintWriter,
+        useColor: Boolean
+    ) {
         val entries = vfs.list(target, cwd)
         for ((name1, type) in entries) {
             if (type == NodeType.DIRECTORY) {
@@ -35,11 +89,10 @@ internal class CommandHandlers(private val vfs: VirtualFileSystem) {
                 stdout.println(name1)
             }
         }
-        return CommandResult(exitCode = 0)
     }
 
     fun handleCat(
-        args: List<String>,
+        args: List<LexToken>,
         cwd: String,
         stdout: PrintWriter,
         rawStdout: OutputStream?,
@@ -49,9 +102,10 @@ internal class CommandHandlers(private val vfs: VirtualFileSystem) {
             stderr.println("Usage: cat <path(s)>")
             return CommandResult(exitCode = 2)
         }
-        if (args.size > 1) {
+        val targets = glob.expandAll(args, cwd)
+        if (targets.size > 1) {
             try {
-                if (args.any { vfs.isBinary(it, cwd) }) {
+                if (targets.any { vfs.isBinary(it, cwd) }) {
                     stderr.println("Binary files cannot be combined with other cat targets")
                     return CommandResult(exitCode = 1)
                 }
@@ -64,7 +118,7 @@ internal class CommandHandlers(private val vfs: VirtualFileSystem) {
             }
         }
         var exitCode = 0
-        for (path in args) {
+        for (path in targets) {
             try {
                 when (val output = vfs.read(path, cwd)) {
                     is VfsOutput.Binary -> {
@@ -88,22 +142,29 @@ internal class CommandHandlers(private val vfs: VirtualFileSystem) {
         return CommandResult(exitCode = exitCode)
     }
 
-    fun handleWrite(args: List<String>, cwd: String, stderr: PrintWriter): CommandResult {
+    fun handleWrite(args: List<LexToken>, cwd: String, stderr: PrintWriter): CommandResult {
         if (args.size < 2) {
             stderr.println("Usage: write <path> <value...>")
             return CommandResult(2)
         }
-        vfs.write(args[0], cwd, args.drop(1).joinToString(" "))
+        val target = glob.expandSingle(args[0], cwd)
+        vfs.write(target, cwd, args.drop(1).joinToString(" ") { it.text })
         return CommandResult(0)
     }
 
-    fun handleAction(args: List<String>, cwd: String, stdout: PrintWriter,
-                             rawStdout: OutputStream?, stderr: PrintWriter): CommandResult {
+    fun handleAction(
+        args: List<LexToken>,
+        cwd: String,
+        stdout: PrintWriter,
+        rawStdout: OutputStream?,
+        stderr: PrintWriter
+    ): CommandResult {
         if (args.isEmpty()) {
             stderr.println("Usage: action <path> [args...]")
             return CommandResult(2)
         }
-        val output = vfs.action(args[0], cwd, args.drop(1))
+        val target = glob.expandSingle(args[0], cwd)
+        val output = vfs.action(target, cwd, args.drop(1).map { it.text })
         when (output) {
             ActionOutput.Ok -> stdout.print(OutputFormats.Ok.format(Unit))
             is ActionOutput.Text -> stdout.print(output.text)
@@ -133,7 +194,7 @@ internal class CommandHandlers(private val vfs: VirtualFileSystem) {
     }
 
     fun handleWatch(
-        args: List<String>,
+        args: List<LexToken>,
         cwd: String,
         stdout: PrintWriter,
         stderr: PrintWriter,
@@ -142,11 +203,12 @@ internal class CommandHandlers(private val vfs: VirtualFileSystem) {
         var once = false
         var idleTimeoutMillis: Long? = null
         var durationMillis: Long? = null
-        var targetPath: String? = null
+        var targetToken: LexToken? = null
 
         var i = 0
         while (i < args.size) {
-            val arg = args[i]
+            val token = args[i]
+            val arg = token.text
             when {
                 arg == "-1" || arg == "--once" -> {
                     once = true
@@ -156,7 +218,7 @@ internal class CommandHandlers(private val vfs: VirtualFileSystem) {
                         stderr.println("Missing value for $arg")
                         return CommandResult(exitCode = 2)
                     }
-                    idleTimeoutMillis = parsePositiveDurationMillis(args[++i], arg, stderr)
+                    idleTimeoutMillis = parsePositiveDurationMillis(args[++i].text, arg, stderr)
                         ?: return CommandResult(exitCode = 2)
                 }
                 arg.startsWith("--timeout=") -> {
@@ -171,7 +233,7 @@ internal class CommandHandlers(private val vfs: VirtualFileSystem) {
                         stderr.println("Missing value for $arg")
                         return CommandResult(exitCode = 2)
                     }
-                    durationMillis = parsePositiveDurationMillis(args[++i], arg, stderr)
+                    durationMillis = parsePositiveDurationMillis(args[++i].text, arg, stderr)
                         ?: return CommandResult(exitCode = 2)
                 }
                 arg.startsWith("--duration=") -> {
@@ -186,8 +248,8 @@ internal class CommandHandlers(private val vfs: VirtualFileSystem) {
                     stderr.println("Usage: watch [-1|--once] [-t <sec>|--timeout <sec>] [-d <sec>|--duration <sec>] <path>")
                     return CommandResult(exitCode = 2)
                 }
-                targetPath == null -> {
-                    targetPath = arg
+                targetToken == null -> {
+                    targetToken = token
                 }
                 else -> {
                     stderr.println("Usage: watch [-1|--once] [-t <sec>|--timeout <sec>] [-d <sec>|--duration <sec>] <path>")
@@ -197,7 +259,7 @@ internal class CommandHandlers(private val vfs: VirtualFileSystem) {
             i++
         }
 
-        val path = targetPath ?: run {
+        val path = targetToken?.let { glob.expandSingle(it, cwd) } ?: run {
             stderr.println("Usage: watch [-1|--once] [-t <sec>|--timeout <sec>] [-d <sec>|--duration <sec>] <path>")
             return CommandResult(exitCode = 2)
         }
@@ -238,7 +300,7 @@ internal class CommandHandlers(private val vfs: VirtualFileSystem) {
     }
 
     fun handleCd(
-        args: List<String>,
+        args: List<LexToken>,
         cwd: String,
         stderr: PrintWriter
     ): CommandResult {
@@ -246,7 +308,7 @@ internal class CommandHandlers(private val vfs: VirtualFileSystem) {
             stderr.println("Usage: cd [path]")
             return CommandResult(exitCode = 2)
         }
-        val target = args.firstOrNull() ?: "/"
+        val target = args.firstOrNull()?.let { glob.expandSingle(it, cwd) } ?: "/"
         val resolved = vfs.resolvePath(target, cwd)
         if (vfs.nodeType(resolved, "/") != NodeType.DIRECTORY) {
             stderr.println("Not a directory: $resolved")
@@ -255,12 +317,19 @@ internal class CommandHandlers(private val vfs: VirtualFileSystem) {
         return CommandResult(exitCode = 0, newCwd = resolved)
     }
 
+    fun handleEcho(args: List<LexToken>, cwd: String, stdout: PrintWriter): CommandResult {
+        val expanded = glob.expandAll(args, cwd)
+        stdout.println(expanded.joinToString(" "))
+        return CommandResult(exitCode = 0)
+    }
+
     fun handleHelp(isShell: Boolean, stdout: PrintWriter): CommandResult {
         stdout.println("Available commands:")
-        stdout.println("  ls [path]       List a directory")
+        stdout.println("  ls [path(s)]    List directories or files")
         stdout.println("  cat <path(s)>   Print file contents")
         stdout.println("  write <path> <value...>  Write a value to a node")
         stdout.println("  action <path> [args...]  Run a node action")
+        stdout.println("  echo [args...]  Print arguments")
         stdout.println("  watch [opts] <path>  Watch node changes (-1/--once, -t/--timeout <sec>, -d/--duration <sec>)")
         stdout.println("  help            List available commands")
         if (isShell) {

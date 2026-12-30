@@ -42,26 +42,27 @@ class CommandRunner(private val vfs: VirtualFileSystem) {
         supportsColor: Boolean = false,
         registerCancel: (() -> Unit) -> Unit = {}
     ): CommandResult {
-        val parsed = try {
-            parseCommand(rawLine)
+        val tokens = try {
+            CommandParser.parseTokens(rawLine)
         } catch (e: CommandParseException) {
             stderr.println(e.message ?: "Syntax error")
             stderr.flush()
             return CommandResult(exitCode = 2)
         }
 
-        if (parsed.tokens.isEmpty()) {
+        if (tokens.isEmpty()) {
             return CommandResult(exitCode = 0)
         }
 
-        val cmd = parsed.tokens[0]
-        val args = parsed.tokens.drop(1)
+        val cmd = tokens[0].text
+        val args = tokens.drop(1)
         return try {
             val result = when (cmd) {
                 "ls" -> handlers.handleLs(args, cwd, stdout, stderr, useColor = supportsColor)
                 "cat" -> handlers.handleCat(args, cwd, stdout, rawStdout, stderr)
                 "write" -> handlers.handleWrite(args, cwd, stderr)
                 "action" -> handlers.handleAction(args, cwd, stdout, rawStdout, stderr)
+                "echo" -> handlers.handleEcho(args, cwd, stdout)
                 "help" -> handlers.handleHelp(isShell, stdout)
                 "watch" -> handlers.handleWatch(args, cwd, stdout, stderr, registerCancel)
                 "cd" -> {
@@ -95,6 +96,9 @@ class CommandRunner(private val vfs: VirtualFileSystem) {
                 }
             }
             result
+        } catch (e: GlobException) {
+            stderr.println(e.message)
+            CommandResult(exitCode = 1)
         } catch (e: VfsException) {
             stderr.println(e.message)
             CommandResult(exitCode = 1)

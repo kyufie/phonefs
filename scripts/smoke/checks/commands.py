@@ -23,7 +23,7 @@ README_ENTRY_RE = re.compile(r"^([a-zA-Z0-9_.-]+)\s+([r-][w-][o-][x-])\s+(.+)$")
 def _check_help_and_root(ctx: SmokeContext) -> None:
     help_out = ctx.exec("help")
     ctx.assert_eq(help_out.exit_code, 0, "exec help exit code")
-    for cmd in ("ls", "cat", "write", "watch", "action", "help"):
+    for cmd in ("ls", "cat", "write", "watch", "action", "echo", "help"):
         ctx.assert_in(cmd, help_out.stdout, "exec help output")
     for shell_only in ("cd ", "clear ", "exit "):
         ctx.assert_true(
@@ -115,7 +115,20 @@ def _check_negative_commands(ctx: SmokeContext) -> None:
     ctx.assert_eq(cat_dir.exit_code, 1, "cat directory")
 
     ls_file = ctx.exec("ls /battery/capacity")
-    ctx.assert_eq(ls_file.exit_code, 1, "ls file")
+    ctx.assert_eq(ls_file.exit_code, 0, "ls file exit code")
+    ctx.assert_eq(ls_file.stdout.strip(), "/battery/capacity", "ls file stdout")
+
+    ls_glob = ctx.exec("ls /battery/[a-z]*")
+    ctx.assert_eq(ls_glob.exit_code, 0, "ls glob exit code")
+    ctx.assert_in("/battery/capacity", ls_glob.stdout.splitlines(), "ls glob output")
+
+    cat_glob = ctx.exec("cat /battery/cap*")
+    ctx.assert_eq(cat_glob.exit_code, 0, "cat glob exit code")
+    ctx.assert_true(cat_glob.stdout.strip().isdigit(), "cat glob capacity output")
+
+    no_match = ctx.exec("cat /battery/does_not_exist_*")
+    ctx.assert_eq(no_match.exit_code, 1, "unmatched glob exit code")
+    ctx.assert_in("No matches found", no_match.stderr, "unmatched glob stderr")
 
     ctx.assert_write_unsupported("/battery/capacity", "50")
 
@@ -131,9 +144,116 @@ def _check_negative_commands(ctx: SmokeContext) -> None:
     ctx.assert_watch_unsupported("/system/build/model")
 
 
+def _check_globbing(ctx: SmokeContext) -> None:
+    # Basic * and README POSIX-consistency vs [a-z]*
+    all_battery = ctx.exec("echo /battery/*")
+    ctx.assert_eq(all_battery.exit_code, 0, "echo /battery/* exit code")
+    all_tokens = all_battery.stdout.strip().split()
+    ctx.assert_in("/battery/README", all_tokens, "echo /battery/* includes README")
+    ctx.assert_in("/battery/capacity", all_tokens, "echo /battery/* includes capacity")
+
+    lower_battery = ctx.exec("echo /battery/[a-z]*")
+    ctx.assert_eq(lower_battery.exit_code, 0, "echo /battery/[a-z]* exit code")
+    lower_tokens = lower_battery.stdout.strip().split()
+    ctx.assert_in("/battery/capacity", lower_tokens, "echo /battery/[a-z]* includes capacity")
+    ctx.assert_true(
+        "/battery/README" not in lower_tokens,
+        "echo /battery/[a-z]* should skip uppercase README",
+    )
+
+    # ?, character ranges, and negation ([!...] / [^...])
+    tile_q = ctx.exec("echo /tile/?/label")
+    ctx.assert_eq(tile_q.exit_code, 0, "echo /tile/?/label exit code")
+    ctx.assert_eq(
+        tile_q.stdout.strip(),
+        "/tile/1/label /tile/2/label /tile/3/label /tile/4/label",
+        "echo /tile/?/label",
+    )
+
+    tile_range = ctx.exec("echo /tile/[1-2]/label")
+    ctx.assert_eq(tile_range.exit_code, 0, "echo /tile/[1-2]/label exit code")
+    ctx.assert_eq(
+        tile_range.stdout.strip(),
+        "/tile/1/label /tile/2/label",
+        "echo /tile/[1-2]/label",
+    )
+
+    for neg_pattern in ("/tile/[!1-2]/label", "/tile/[^1-2]/label"):
+        tile_neg = ctx.exec(f"echo {neg_pattern}")
+        ctx.assert_eq(tile_neg.exit_code, 0, f"echo {neg_pattern} exit code")
+        ctx.assert_eq(
+            tile_neg.stdout.strip(),
+            "/tile/3/label /tile/4/label",
+            f"echo {neg_pattern}",
+        )
+
+    # Multi-segment globs
+    cam_present = ctx.exec("echo /camera/*/present")
+    ctx.assert_eq(cam_present.exit_code, 0, "echo /camera/*/present exit code")
+    ctx.assert_eq(
+        cam_present.stdout.strip(),
+        "/camera/back/present /camera/external/present /camera/front/present",
+        "echo /camera/*/present",
+    )
+
+    sensor_present = ctx.exec("echo /sensor/*/present")
+    ctx.assert_eq(sensor_present.exit_code, 0, "echo /sensor/*/present exit code")
+    ctx.assert_in("/sensor/accelerometer/present", sensor_present.stdout.strip().split(), "echo /sensor/*/present")
+
+    # Trailing slash restricts to directories only
+    cam_dirs = ctx.exec("echo /camera/*/")
+    ctx.assert_eq(cam_dirs.exit_code, 0, "echo /camera/*/ exit code")
+    ctx.assert_eq(
+        cam_dirs.stdout.strip(),
+        "/camera/back/ /camera/default/ /camera/external/ /camera/front/",
+        "echo /camera/*/",
+    )
+
+    # Single-segment only: * must not cross '/'
+    cross_seg = ctx.exec("echo /sensor/*present")
+    ctx.assert_eq(cross_seg.exit_code, 1, "single-segment * crossing / exit code")
+    ctx.assert_in("No matches found", cross_seg.stderr, "single-segment * crossing / stderr")
+
+    # Zsh failglob aborts before printing earlier args
+    failglob = ctx.exec("echo /battery/capacity /battery/does_not_exist_*")
+    ctx.assert_eq(failglob.exit_code, 1, "echo unmatched glob exit code")
+    ctx.assert_eq(failglob.stdout, "", "echo unmatched glob stdout is empty")
+    ctx.assert_in("No matches found", failglob.stderr, "echo unmatched glob stderr")
+
+    # Quoting, backslash escaping, and mixed quoted+unquoted tokens
+    quoted = ctx.exec("""echo '/battery/*' "/battery/*" /battery/\\* "/battery/"cap*""")
+    ctx.assert_eq(quoted.exit_code, 0, "echo quoted/escaped/mixed globs exit code")
+    ctx.assert_eq(
+        quoted.stdout.strip(),
+        "/battery/* /battery/* /battery/* /battery/capacity",
+        "echo quoted/escaped/mixed globs stdout",
+    )
+
+    # Flag-free echo prints -n literally
+    literal_flag = ctx.exec("echo -n literal")
+    ctx.assert_eq(literal_flag.exit_code, 0, "echo -n exit code")
+    ctx.assert_eq(literal_flag.stdout, "-n literal\n", "echo -n preserves trailing newline")
+
+    # Relative & '..' globs in interactive shell
+    shell_glob = ctx.ssh.exec_shell(["cd /battery", "echo cap*", "echo ../tile/[1-2]/label", "exit"])
+    ctx.assert_eq(shell_glob.exit_code, 0, "interactive shell glob exit code")
+    ctx.assert_in("capacity", shell_glob.stdout, "interactive shell relative glob")
+    ctx.assert_in("../tile/1/label ../tile/2/label", shell_glob.stdout, "interactive shell .. glob")
+
+    # Ambiguous globs fail on single-target commands
+    ambig_watch = ctx.exec("watch -1 /battery/[a-z]*")
+    ctx.assert_eq(ambig_watch.exit_code, 1, "ambiguous watch glob exit code")
+    ctx.assert_in("Ambiguous match", ambig_watch.stderr, "ambiguous watch glob stderr")
+
+    ambig_cd = ctx.ssh.exec_shell(["cd /camera/*/", "exit"])
+    ctx.assert_eq(ambig_cd.exit_code, 0, "interactive shell session exit code")
+    ctx.assert_in("Ambiguous match", ambig_cd.stdout + ambig_cd.stderr, "ambiguous cd glob error")
+
+
 def run(ctx: SmokeContext) -> None:
     ctx.check("commands", "help and root tree", lambda: _check_help_and_root(ctx))
     ctx.check("commands", "interactive shell cd/ls/exit", lambda: _check_interactive_shell(ctx))
+    ctx.check("commands", "globbing and echo", lambda: _check_globbing(ctx))
     ctx.check("commands", "recursive README validation", lambda: _check_readmes_recursive(ctx))
     ctx.check("commands", "error codes and invalid syntax", lambda: _check_negative_commands(ctx))
 
