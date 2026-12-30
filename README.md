@@ -2,8 +2,6 @@
 
 **phonefs** gives you a sysfs-style way to inspect and control your Android phone from your computer (or locally if you prefer) without root access. It uses SSH, which means you get auth and encryption for free. And most information can be read without much parsing.
 
-It originally came about due to a need for one of my side projects. I needed access to certain Android APIs remotely through scripts. Because I needed remote access, it made sense to include auth and encryption as well. Hence, the SSH.
-
 You can use it remotely from a computer, or you can use it locally to help your Termux scripts access Android functions. You can do this with Termux:API of course, but there are certain distinctions which I'll get to [later in the document](#differences-with-termuxapi).
 
 The concept is simple, your phone shows up as a tree of files. You can, for example...
