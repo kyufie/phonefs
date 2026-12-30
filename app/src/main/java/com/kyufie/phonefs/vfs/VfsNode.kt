@@ -68,6 +68,9 @@ sealed interface VfsNode
 interface FileNode : VfsNode {
     val doc: String
 
+    val unit: VfsUnit?
+        get() = null
+
     val capabilities: Set<VfsOperation>
         get() = buildSet {
             if (this@FileNode is ReadableFileNode<*>) add(VfsOperation.READ)
@@ -103,12 +106,18 @@ interface WatchableFileNode<T> : TypedOutputNode<T> {
 
 /** A writable node whose input is parsed before its side effect is applied. */
 interface WritableFileNode<T> : FileNode {
+    /** Optional input constraint descriptor shown in README when writes accept a restricted format. */
+    val writeFormat: ArgType?
+        get() = null
+
     fun validateInput(content: String): T
     fun writeValue(value: T)
 }
 
-/** An actionable file node declaring its arguments and returning an [ActionOutput]. */
+/** An actionable file node declaring its output format, arguments, and returning an [ActionOutput]. */
 interface ActionFileNode : FileNode {
+    val outputFormat: OutputFormat<*>
+
     val actionArgs: List<ActionArg>
         get() = emptyList()
 
@@ -201,6 +210,7 @@ class StaticFileNode<T>(
     private val value: T,
     override val outputFormat: OutputFormat<T>,
     override val doc: String,
+    override val unit: VfsUnit? = null,
     private val supported: () -> Boolean = { true },
     private val permissions: Set<VfsPermission> = emptySet()
 ) : ReadableFileNode<T> {
@@ -216,28 +226,30 @@ class StaticFileNode<T>(
             doc: String,
             supported: () -> Boolean = { true },
             permissions: Set<VfsPermission> = emptySet()
-        ) = StaticFileNode(value, OutputFormats.Bool, doc, supported, permissions)
+        ) = StaticFileNode(value, OutputFormats.Bool, doc, unit = null, supported, permissions)
 
         fun line(
             value: String,
             doc: String,
             supported: () -> Boolean = { true },
             permissions: Set<VfsPermission> = emptySet()
-        ) = StaticFileNode(value, OutputFormats.Line(), doc, supported, permissions)
+        ) = StaticFileNode(value, OutputFormats.Line(), doc, unit = null, supported, permissions)
 
         fun int(
             value: Int,
             doc: String,
+            unit: VfsUnit? = null,
             supported: () -> Boolean = { true },
             permissions: Set<VfsPermission> = emptySet()
-        ) = StaticFileNode(value, OutputFormats.Integer, doc, supported, permissions)
+        ) = StaticFileNode(value, OutputFormats.Integer, doc, unit, supported, permissions)
 
         fun float(
             value: Float,
             doc: String,
+            unit: VfsUnit? = null,
             supported: () -> Boolean = { true },
             permissions: Set<VfsPermission> = emptySet()
-        ) = StaticFileNode(value, OutputFormats.FloatDecimal, doc, supported, permissions)
+        ) = StaticFileNode(value, OutputFormats.FloatDecimal, doc, unit, supported, permissions)
     }
 }
 
@@ -248,6 +260,7 @@ class StaticFileNode<T>(
 class UnsupportedReadableNode<T>(
     override val outputFormat: OutputFormat<T>,
     override val doc: String,
+    override val unit: VfsUnit? = null,
     private val permissions: Set<VfsPermission> = emptySet()
 ) : ReadableFileNode<T> {
     override fun isSupported(): Boolean = false
@@ -262,6 +275,7 @@ class UnsupportedReadableNode<T>(
 class UnsupportedWatchableNode<T>(
     override val outputFormat: TextOutputFormat<T>,
     override val doc: String,
+    override val unit: VfsUnit? = null,
     override val watchMode: WatchMode = WatchMode.STATE,
     private val permissions: Set<VfsPermission> = emptySet()
 ) : ReadableFileNode<T>, WatchableFileNode<T> {
@@ -277,6 +291,7 @@ class UnsupportedWatchableNode<T>(
 class UnsupportedWatchOnlyNode<T>(
     override val outputFormat: TextOutputFormat<T>,
     override val doc: String,
+    override val unit: VfsUnit? = null,
     override val watchMode: WatchMode = WatchMode.EVENT,
     private val permissions: Set<VfsPermission> = emptySet()
 ) : WatchableFileNode<T> {

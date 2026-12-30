@@ -17,6 +17,31 @@ sealed interface VfsOutput {
     }
 }
 
+/** Standardized measurement units exposed in generated README format entries. */
+enum class VfsUnit(val symbol: String) {
+    PERCENT("%"),
+    MILLISECONDS("ms"),
+    SECONDS("s"),
+    BYTES("B"),
+    MILLIVOLTS("mV"),
+    MICROAMPERES("uA"),
+    MICROAMPERE_HOURS("uAh"),
+    CELSIUS("C"),
+    HZ("Hz"),
+    DPI("dpi"),
+    PIXELS("px"),
+    DEGREES("deg"),
+    DBM("dBm"),
+    MBPS("Mbps"),
+    MHZ("MHz"),
+    LUX("lux"),
+    CENTIMETERS("cm"),
+    METERS_PER_SECOND_SQ("m/s^2"),
+    RADIANS_PER_SECOND("rad/s"),
+    MICROTESLA("uT"),
+    HECTOPASCALS("hPa")
+}
+
 /** Width and height in pixels, formatted as `<width>x<height>\n`. */
 data class Dimensions(val width: Int, val height: Int)
 
@@ -168,7 +193,7 @@ object OutputFormats {
         override fun format(value: List<E>): String = "${formatInline(value)}\n"
 
         override fun describe(): String = buildString {
-            append("delimited(").append(itemFormat.describe()).append(", sep=").append(separator)
+            append("delimited(").append(itemFormat.describe()).append(", sep=").append(describeSeparator(separator))
             if (emptyToken != null) {
                 append(", empty=").append(emptyToken)
             }
@@ -204,7 +229,11 @@ object OutputFormats {
 
         override fun describe(): String {
             val cols = fields.joinToString(", ") { "${it.name}:${it.format.describe()}" }
-            return "row($cols)"
+            return if (separator == "\t") {
+                "row($cols)"
+            } else {
+                "row($cols, sep=${describeSeparator(separator)})"
+            }
         }
     }
 
@@ -241,9 +270,22 @@ object OutputFormats {
         }
     }
 
-    /** Raw byte payload for binary readable nodes. */
+    /** Confirmation token for actions that return `"ok\n"`. */
+    data object Ok : TextOutputFormat<Unit> {
+        override fun formatInline(value: Unit): String = "ok"
+        override fun format(value: Unit): String = "ok\n"
+        override fun describe(): String = "ok"
+    }
+
+    /** Raw byte payload for binary readable or action nodes. */
     data object Binary : OutputFormat<ByteArray> {
         override fun describe(): String = "binary"
+    }
+
+    private fun describeSeparator(separator: String): String = when (separator) {
+        "\t" -> "tab"
+        " " -> "' '"
+        else -> "'$separator'"
     }
 
     fun <E : Enum<E>> enumChoice(entries: List<E>, wireName: (E) -> String): Choice<E> =

@@ -420,7 +420,7 @@ class CellularProvider(
         registry.registerFile(
             "/net/cellular/present",
             netNode(
-                doc = "Whether cellular telephony hardware is present (true/false)",
+                doc = "Whether cellular telephony hardware is present",
                 format = OutputFormats.Bool,
                 watchable = false
             ) { source.isSupported() }
@@ -428,7 +428,7 @@ class CellularProvider(
         registry.registerFile(
             "/net/cellular/ip",
             netNode(
-                doc = "IP addresses assigned to the cellular network (space-separated, or none)",
+                doc = "IP addresses assigned to the cellular network",
                 format = IP_LIST_FORMAT,
                 supported = source::isSupported,
                 watcher = { onChanged -> source.watch(null, onChanged) }
@@ -440,7 +440,7 @@ class CellularProvider(
         registry.registerFile(
             "/net/cellular/sim/present",
             netNode(
-                doc = "Whether at least one SIM card is present (true/false)",
+                doc = "Whether at least one SIM card is present",
                 format = OutputFormats.Bool,
                 watcher = { onChanged -> source.watch(null, onChanged) }
             ) {
@@ -471,7 +471,7 @@ class CellularProvider(
         registry.registerFile(
             "$basePath/carrier",
             netNode(
-                doc = "Registered cellular carrier name (or none)$slotPermNote",
+                doc = "Registered cellular carrier name$slotPermNote",
                 format = OPTIONAL_LINE_FORMAT,
                 supported = source::isSupported,
                 permissions = slotPhoneStatePerm,
@@ -482,7 +482,7 @@ class CellularProvider(
         registry.registerFile(
             "$basePath/network_type",
             netNode(
-                doc = "Mobile data radio technology (nr, lte, hspa, umts, edge, gprs, cdma, evdo, 1xrtt, none, unknown). Requires phone state permission",
+                doc = "Mobile data radio technology. Requires phone state permission",
                 format = NETWORK_TYPE_FORMAT,
                 supported = source::isSupported,
                 permissions = phoneStatePerm,
@@ -493,7 +493,7 @@ class CellularProvider(
         registry.registerFile(
             "$basePath/data_enabled",
             netNode(
-                doc = "Whether mobile data is enabled in device settings (true/false). Requires phone state permission",
+                doc = "Whether mobile data is enabled in device settings. Requires phone state permission",
                 format = OutputFormats.Bool,
                 supported = source::isSupported,
                 permissions = phoneStatePerm,
@@ -504,7 +504,7 @@ class CellularProvider(
         registry.registerFile(
             "$basePath/data_state",
             netNode(
-                doc = "Cellular data connection state (connected, connecting, disconnected, suspended, disconnecting, unknown)$slotPermNote",
+                doc = "Cellular data connection state$slotPermNote",
                 format = DATA_STATE_FORMAT,
                 supported = source::isSupported,
                 permissions = slotPhoneStatePerm,
@@ -515,7 +515,7 @@ class CellularProvider(
         registry.registerFile(
             "$basePath/signal_level",
             netNode(
-                doc = "Cellular signal strength level (0-4, or none)$slotPermNote",
+                doc = "Cellular signal strength level (0-4)$slotPermNote",
                 format = OPTIONAL_INT_FORMAT,
                 supported = source::isSupported,
                 permissions = slotPhoneStatePerm,
@@ -526,7 +526,7 @@ class CellularProvider(
         registry.registerFile(
             "$basePath/roaming",
             netNode(
-                doc = "Whether the device is roaming on a cellular network (true/false)$slotPermNote",
+                doc = "Whether the device is roaming on a cellular network$slotPermNote",
                 format = OutputFormats.Bool,
                 supported = source::isSupported,
                 permissions = slotPhoneStatePerm,
@@ -537,7 +537,7 @@ class CellularProvider(
         registry.registerFile(
             "$basePath/sim_state",
             netNode(
-                doc = "SIM card state (ready, absent, pin_required, puk_required, network_locked, not_ready, perm_disabled, card_io_error, card_restricted, unknown)",
+                doc = "SIM card state",
                 format = SIM_STATE_FORMAT,
                 supported = source::isSupported,
                 watcher = watchSlot
@@ -547,7 +547,7 @@ class CellularProvider(
         registry.registerFile(
             "$basePath/call_state",
             netNode(
-                doc = "Cellular voice call state (idle, ringing, offhook, unknown). Requires phone state permission",
+                doc = "Cellular voice call state. Requires phone state permission",
                 format = CALL_STATE_FORMAT,
                 supported = source::isSupported,
                 permissions = phoneStatePerm,

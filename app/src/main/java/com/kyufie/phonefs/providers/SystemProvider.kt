@@ -17,6 +17,7 @@ import com.kyufie.phonefs.vfs.StaticFileNode
 import com.kyufie.phonefs.vfs.TextOutputFormat
 import com.kyufie.phonefs.vfs.VfsDriver
 import com.kyufie.phonefs.vfs.VfsRegistry
+import com.kyufie.phonefs.vfs.VfsUnit
 import com.kyufie.phonefs.vfs.WatchableFileNode
 import com.kyufie.phonefs.vfs.subscribeStateChanges
 import java.util.TimeZone
@@ -143,7 +144,8 @@ class SystemProvider(
             registry,
             "/system/uptime",
             OutputFormats.LongInteger,
-            "System uptime since boot including deep sleep in seconds"
+            "System uptime since boot including deep sleep",
+            VfsUnit.SECONDS
         ) { source.uptimeSeconds() }
 
         registry.registerDirectory("/system/memory")
@@ -151,14 +153,16 @@ class SystemProvider(
             registry,
             "/system/memory/total",
             OutputFormats.LongInteger,
-            "Total device RAM in bytes"
+            "Total device RAM",
+            VfsUnit.BYTES
         ) { source.memorySnapshot().totalBytes }
 
         registerPolled(
             registry,
             "/system/memory/available",
             OutputFormats.LongInteger,
-            "Available device RAM in bytes"
+            "Available device RAM",
+            VfsUnit.BYTES
         ) { source.memorySnapshot().availableBytes }
 
         registry.registerDirectory("/system/storage")
@@ -166,14 +170,16 @@ class SystemProvider(
             registry,
             "/system/storage/total",
             OutputFormats.LongInteger,
-            "Total internal data storage in bytes"
+            "Total internal data storage",
+            VfsUnit.BYTES
         ) { source.storageSnapshot().totalBytes }
 
         registerPolled(
             registry,
             "/system/storage/free",
             OutputFormats.LongInteger,
-            "Available internal data storage in bytes"
+            "Available internal data storage",
+            VfsUnit.BYTES
         ) { source.storageSnapshot().availableBytes }
 
         registry.registerDirectory("/system/timezone")
@@ -194,10 +200,12 @@ class SystemProvider(
         path: String,
         format: OutputFormat<T>,
         doc: String,
+        unit: VfsUnit? = null,
         reader: () -> T
     ) {
         val node = object : ReadableFileNode<T> {
             override val doc: String = doc
+            override val unit: VfsUnit? = unit
             override val outputFormat: OutputFormat<T> = format
 
             override fun readValue(): T = reader()

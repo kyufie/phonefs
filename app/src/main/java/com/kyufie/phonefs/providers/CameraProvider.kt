@@ -552,7 +552,7 @@ class CameraProvider(private val source: CameraSource) : VfsDriver {
             "/camera/present",
             StaticFileNode.bool(
                 value = cameras.isNotEmpty(),
-                doc = "Whether any camera hardware is present (true/false)"
+                doc = "Whether any camera hardware is present"
             )
         )
 
@@ -572,7 +572,7 @@ class CameraProvider(private val source: CameraSource) : VfsDriver {
                 "$facingBase/present",
                 StaticFileNode.bool(
                     value = facingCameras.isNotEmpty(),
-                    doc = "Whether a $facing camera is present (true/false)"
+                    doc = "Whether a $facing camera is present"
                 )
             )
             registerSlot(registry, "$facingBase/default", facingCameras.firstOrNull())
@@ -603,14 +603,14 @@ class CameraProvider(private val source: CameraSource) : VfsDriver {
             protectedStatic(
                 info?.let { CameraFacing.fromWire(it.facing) },
                 FACING_FORMAT,
-                "Camera facing (back, front, external)"
+                "Camera facing direction"
             )
         )
         registry.registerFile(
             "$base/available",
             if (info != null) {
                 object : ReadableFileNode<Boolean>, WatchableFileNode<Boolean> {
-                    override val doc = "Whether this camera is currently available (true/false)"
+                    override val doc = "Whether this camera is currently available"
                     override val outputFormat = OutputFormats.Bool
                     override fun requiredPermissions(op: VfsOperation) = permission
                     override fun readValue() = source.isAvailable(info.id)
@@ -625,7 +625,7 @@ class CameraProvider(private val source: CameraSource) : VfsDriver {
             } else {
                 UnsupportedWatchableNode(
                     outputFormat = OutputFormats.Bool,
-                    doc = "Whether this camera is currently available (true/false)",
+                    doc = "Whether this camera is currently available",
                     permissions = permission
                 )
             }
@@ -633,8 +633,7 @@ class CameraProvider(private val source: CameraSource) : VfsDriver {
         val supportedFormats = CameraFormat.entries.mapNotNull { format ->
             info?.resolutionsByFormat?.get(format)?.takeIf { it.isNotEmpty() }?.let { format to it }
         }
-        val formatsDoc =
-            "Supported capture formats (${CameraFormat.entries.joinToString(", ") { it.id }}) and space-separated sizes (<width>x<height>) as TSV (format, resolutions)"
+        val formatsDoc = "Supported capture formats and resolutions"
         registry.registerFile(
             "$base/formats",
             if (info != null && supportedFormats.isNotEmpty()) {
@@ -665,7 +664,7 @@ class CameraProvider(private val source: CameraSource) : VfsDriver {
                             if (info?.flash == true) listOf("off", "auto", "on", "torch") else listOf("off")
                         ),
                         default = "off",
-                        doc = "Capture flash mode (off, auto, on, torch)"
+                        doc = "Capture flash mode"
                     )
                 )
                 if (format.supportsQuality) {
@@ -674,13 +673,14 @@ class CameraProvider(private val source: CameraSource) : VfsDriver {
                             name = "quality",
                             type = ArgType.Integer(1, 100),
                             default = "90",
-                            doc = "${format.label} quality (1-100)"
+                            doc = "${format.label} compression quality"
                         )
                     )
                 }
             }
             registry.registerFile("$base/capture_${format.id}", object : ActionFileNode {
                 override val doc = "Capture a still ${format.label} photo"
+                override val outputFormat = OutputFormats.Binary
                 override val actionArgs = args
                 override fun isSupported() = info != null && sizes.isNotEmpty()
                 override fun requiredPermissions(op: VfsOperation) = permission
@@ -713,14 +713,14 @@ class CameraProvider(private val source: CameraSource) : VfsDriver {
             "$base/present",
             StaticFileNode.bool(
                 value = unit != null,
-                doc = "Whether this camera has a flash unit (true/false)"
+                doc = "Whether this camera has a flash unit"
             )
         )
         registry.registerFile(
             "$base/enabled",
             if (unit != null && torch != null) {
                 object : ReadableFileNode<Boolean>, WritableFileNode<Boolean>, WatchableFileNode<Boolean> {
-                    override val doc = "Whether the torch is turned on (true/false)"
+                    override val doc = "Whether the torch is turned on"
                     override val outputFormat = OutputFormats.Bool
                     override fun requiredPermissions(op: VfsOperation) = permission
                     override fun readValue() = torch.getState(unit.id).enabled
@@ -737,7 +737,7 @@ class CameraProvider(private val source: CameraSource) : VfsDriver {
             } else {
                 unsupportedReadWriteWatchNode(
                     outputFormat = OutputFormats.Bool,
-                    doc = "Whether the torch is turned on (true/false)",
+                    doc = "Whether the torch is turned on",
                     permissions = permission
                 )
             }
@@ -746,7 +746,7 @@ class CameraProvider(private val source: CameraSource) : VfsDriver {
             "$base/available",
             if (unit != null && torch != null) {
                 object : ReadableFileNode<Boolean>, WatchableFileNode<Boolean> {
-                    override val doc = "Whether the torch is currently usable (true/false)"
+                    override val doc = "Whether the torch is currently usable"
                     override val outputFormat = OutputFormats.Bool
                     override fun requiredPermissions(op: VfsOperation) = permission
                     override fun readValue() = torch.getState(unit.id).available
@@ -761,18 +761,23 @@ class CameraProvider(private val source: CameraSource) : VfsDriver {
             } else {
                 UnsupportedWatchableNode(
                     outputFormat = OutputFormats.Bool,
-                    doc = "Whether the torch is currently usable (true/false)",
+                    doc = "Whether the torch is currently usable",
                     permissions = permission
                 )
             }
         )
-        val adjustable = unit != null && torch != null && unit.maxStrength > 1
+        val strengthWriteFormat = if (unit != null && unit.maxStrength > 1) {
+            ArgType.Integer(0, unit.maxStrength)
+        } else {
+            null
+        }
         registry.registerFile(
             "$base/strength",
             if (unit != null && torch != null && unit.maxStrength > 1) {
                 object : ReadableFileNode<Int>, WritableFileNode<Int>, WatchableFileNode<Int> {
                     override val doc = "Torch brightness level"
                     override val outputFormat = OutputFormats.Integer
+                    override val writeFormat = strengthWriteFormat
                     override fun requiredPermissions(op: VfsOperation) = permission
                     override fun readValue() = torch.getState(unit.id).strength
                     override fun validateInput(content: String) = ValueParsers.integer("strength", 0..unit.maxStrength)(content)

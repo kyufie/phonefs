@@ -76,7 +76,8 @@ data class ActionArg(
     val type: ArgType,
     val required: Boolean = false,
     val default: String? = null,
-    val doc: String
+    val doc: String,
+    val unit: VfsUnit? = null
 ) {
     init {
         require(name.isNotBlank()) { "ActionArg name must not be blank" }
@@ -121,7 +122,13 @@ class ActionArgs(private val values: Map<String, Any>) {
 }
 
 sealed interface ActionOutput {
-    data class Text(val text: String) : ActionOutput
+    data object Ok : ActionOutput
+
+    data class Text(val text: String) : ActionOutput {
+        init {
+            require(text.isNotEmpty()) { "ActionOutput.Text must not be empty" }
+        }
+    }
 
     class Binary(val bytes: ByteArray) : ActionOutput {
         override fun equals(other: Any?): Boolean {

@@ -21,6 +21,7 @@ import com.kyufie.phonefs.vfs.VfsOperation
 import com.kyufie.phonefs.vfs.VfsPermission
 import com.kyufie.phonefs.vfs.VfsPermissions
 import com.kyufie.phonefs.vfs.VfsRegistry
+import com.kyufie.phonefs.vfs.VfsUnit
 import com.kyufie.phonefs.vfs.WatchableFileNode
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.TimeUnit
@@ -30,6 +31,7 @@ data class SensorSpec(
     val type: Int,
     val dirName: String,
     val description: String,
+    val unit: VfsUnit? = null,
     val valueCount: Int = 1,
     val requiredPermissions: Set<VfsPermission> = emptySet()
 ) {
@@ -64,7 +66,7 @@ class SensorDriver(
                 "$typeBase/present",
                 StaticFileNode.bool(
                     value = rawList.isNotEmpty(),
-                    doc = "Whether a ${spec.dirName} sensor is present (true/false)"
+                    doc = "Whether a ${spec.dirName} sensor is present"
                 )
             )
             if (rawList.isEmpty()) {
@@ -98,11 +100,16 @@ class SensorDriver(
     }
 
     private fun buildSensorDirectory(sensor: Sensor?, spec: SensorSpec): DirectoryNode {
-        fun <T> metaNode(format: OutputFormat<T>, doc: String, value: (Sensor) -> T): FileNode {
+        fun <T> metaNode(
+            format: OutputFormat<T>,
+            doc: String,
+            unit: VfsUnit? = null,
+            value: (Sensor) -> T
+        ): FileNode {
             return if (sensor != null) {
-                StaticFileNode(value(sensor), format, doc = doc)
+                StaticFileNode(value(sensor), format, doc = doc, unit = unit)
             } else {
-                UnsupportedReadableNode(format, doc = doc)
+                UnsupportedReadableNode(format, doc = doc, unit = unit)
             }
         }
 
@@ -112,6 +119,7 @@ class SensorDriver(
             UnsupportedWatchableNode(
                 outputFormat = VALUE_FORMAT,
                 doc = spec.description,
+                unit = spec.unit,
                 permissions = spec.requiredPermissions
             )
         }
@@ -121,9 +129,9 @@ class SensorDriver(
             put("name", metaNode(OutputFormats.Line(), "Hardware sensor name") { it.name })
             put("vendor", metaNode(OutputFormats.Line(), "Hardware sensor vendor") { it.vendor })
             put("version", metaNode(OutputFormats.Integer, "Sensor driver version") { it.version })
-            put("max_range", metaNode(OutputFormats.FloatDecimal, "Maximum measurement range") { it.maximumRange })
-            put("resolution", metaNode(OutputFormats.FloatDecimal, "Smallest detectable change") { it.resolution })
-            put("wakeup", metaNode(OutputFormats.Bool, "Whether sensor is a wake-up sensor (true/false)") { it.isWakeUpSensor })
+            put("max_range", metaNode(OutputFormats.FloatDecimal, "Maximum measurement range", spec.unit) { it.maximumRange })
+            put("resolution", metaNode(OutputFormats.FloatDecimal, "Smallest detectable change", spec.unit) { it.resolution })
+            put("wakeup", metaNode(OutputFormats.Bool, "Whether sensor is a wake-up sensor") { it.isWakeUpSensor })
         }
     }
 
@@ -133,6 +141,7 @@ class SensorDriver(
     ) : ReadableFileNode<List<Float>>, WatchableFileNode<List<Float>> {
 
         override val doc: String = spec.description
+        override val unit: VfsUnit? = spec.unit
         override val outputFormat: TextOutputFormat<List<Float>> = VALUE_FORMAT
 
         override fun requiredPermissions(op: VfsOperation): Set<VfsPermission> =
@@ -229,17 +238,17 @@ class SensorDriver(
         )
 
         val DEFAULT_SPECS: List<SensorSpec> = listOf(
-            SensorSpec(Sensor.TYPE_LIGHT, "light", "Ambient light illuminance (lux)", valueCount = 1),
-            SensorSpec(Sensor.TYPE_PROXIMITY, "proximity", "Proximity distance (cm)", valueCount = 1),
-            SensorSpec(Sensor.TYPE_ACCELEROMETER, "accelerometer", "3-axis acceleration including gravity (m/s^2)", valueCount = 3),
-            SensorSpec(Sensor.TYPE_GYROSCOPE, "gyroscope", "3-axis angular velocity (rad/s)", valueCount = 3),
-            SensorSpec(Sensor.TYPE_MAGNETIC_FIELD, "magnetic_field", "3-axis geomagnetic field (uT)", valueCount = 3),
-            SensorSpec(Sensor.TYPE_GRAVITY, "gravity", "3-axis gravity vector (m/s^2)", valueCount = 3),
-            SensorSpec(Sensor.TYPE_LINEAR_ACCELERATION, "linear_acceleration", "3-axis linear acceleration excluding gravity (m/s^2)", valueCount = 3),
+            SensorSpec(Sensor.TYPE_LIGHT, "light", "Ambient light illuminance", unit = VfsUnit.LUX, valueCount = 1),
+            SensorSpec(Sensor.TYPE_PROXIMITY, "proximity", "Proximity distance", unit = VfsUnit.CENTIMETERS, valueCount = 1),
+            SensorSpec(Sensor.TYPE_ACCELEROMETER, "accelerometer", "3-axis acceleration including gravity", unit = VfsUnit.METERS_PER_SECOND_SQ, valueCount = 3),
+            SensorSpec(Sensor.TYPE_GYROSCOPE, "gyroscope", "3-axis angular velocity", unit = VfsUnit.RADIANS_PER_SECOND, valueCount = 3),
+            SensorSpec(Sensor.TYPE_MAGNETIC_FIELD, "magnetic_field", "3-axis geomagnetic field", unit = VfsUnit.MICROTESLA, valueCount = 3),
+            SensorSpec(Sensor.TYPE_GRAVITY, "gravity", "3-axis gravity vector", unit = VfsUnit.METERS_PER_SECOND_SQ, valueCount = 3),
+            SensorSpec(Sensor.TYPE_LINEAR_ACCELERATION, "linear_acceleration", "3-axis linear acceleration excluding gravity", unit = VfsUnit.METERS_PER_SECOND_SQ, valueCount = 3),
             SensorSpec(Sensor.TYPE_ROTATION_VECTOR, "rotation_vector", "Device orientation rotation vector (x y z w)", valueCount = 4),
-            SensorSpec(Sensor.TYPE_PRESSURE, "pressure", "Ambient air pressure (hPa)", valueCount = 1),
-            SensorSpec(Sensor.TYPE_AMBIENT_TEMPERATURE, "ambient_temperature", "Ambient air temperature (C)", valueCount = 1),
-            SensorSpec(Sensor.TYPE_RELATIVE_HUMIDITY, "humidity", "Relative ambient humidity (%)", valueCount = 1),
+            SensorSpec(Sensor.TYPE_PRESSURE, "pressure", "Ambient air pressure", unit = VfsUnit.HECTOPASCALS, valueCount = 1),
+            SensorSpec(Sensor.TYPE_AMBIENT_TEMPERATURE, "ambient_temperature", "Ambient air temperature", unit = VfsUnit.CELSIUS, valueCount = 1),
+            SensorSpec(Sensor.TYPE_RELATIVE_HUMIDITY, "humidity", "Relative ambient humidity", unit = VfsUnit.PERCENT, valueCount = 1),
             SensorSpec(
                 Sensor.TYPE_STEP_COUNTER,
                 "step_counter",

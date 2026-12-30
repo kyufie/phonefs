@@ -37,6 +37,9 @@ class OutputFormatTest {
 
         assertEquals("1080x2400\n", OutputFormats.DimensionsValue.format(Dimensions(1080, 2400)))
         assertEquals("dimensions(<width>x<height>)", OutputFormats.DimensionsValue.describe())
+
+        assertEquals("ok\n", OutputFormats.Ok.format(Unit))
+        assertEquals("ok", OutputFormats.Ok.describe())
     }
 
     @Test
@@ -87,6 +90,7 @@ class OutputFormatTest {
         val ips = OutputFormats.Delimited(OutputFormats.Line(), separator = " ", emptyToken = "none")
         assertEquals("none\n", ips.format(emptyList()))
         assertEquals("10.0.0.1 fe80::1\n", ips.format(listOf("10.0.0.1", "fe80::1")))
+        assertEquals("delimited(line, sep=' ', empty=none)", ips.describe())
 
         val row = OutputFormats.Row(
             listOf(
@@ -95,6 +99,16 @@ class OutputFormatTest {
             )
         )
         assertEquals("on\ta\\tb\n", row.format(SampleState.ON to "a\tb"))
+        assertEquals("row(state:choice(on, off, none), label:escaped_line)", row.describe())
+
+        val spacedRow = OutputFormats.Row(
+            listOf(
+                OutputFormats.field<Pair<String, String>, String>("a", OutputFormats.Line()) { it.first },
+                OutputFormats.field<Pair<String, String>, String>("b", OutputFormats.Line()) { it.second }
+            ),
+            separator = "  "
+        )
+        assertEquals("row(a:line, b:line, sep='  ')", spacedRow.describe())
 
         val table = OutputFormats.Lines(row, emptyToken = null)
         assertEquals("", table.format(emptyList()))

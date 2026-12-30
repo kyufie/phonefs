@@ -311,7 +311,7 @@ class ConnectivityProvider(
         registry.registerFile(
             "/net/connected",
             connectivityNode(
-                doc = "Whether a default data network is connected (true/false)",
+                doc = "Whether a default data network is connected",
                 format = OutputFormats.Bool
             ) { UpdateValue.Value(it.connected) }
         )
@@ -319,7 +319,7 @@ class ConnectivityProvider(
         registry.registerFile(
             "/net/validated",
             connectivityNode(
-                doc = "Whether the active network has verified internet access (true/false)",
+                doc = "Whether the active network has verified internet access",
                 format = OutputFormats.Bool
             ) { update -> update.capabilities?.let { UpdateValue.Value(it.validated) } ?: UpdateValue.Skip }
         )
@@ -327,7 +327,7 @@ class ConnectivityProvider(
         registry.registerFile(
             "/net/type",
             connectivityNode(
-                doc = "Active default network transport type (wifi, cellular, ethernet, bluetooth, vpn, none, unknown)",
+                doc = "Active default network transport type",
                 format = TRANSPORT_TYPE_FORMAT
             ) { update -> update.capabilities?.let { UpdateValue.Value(it.type) } ?: UpdateValue.Skip }
         )
@@ -335,7 +335,7 @@ class ConnectivityProvider(
         registry.registerFile(
             "/net/metered",
             connectivityNode(
-                doc = "Whether the active network is metered (true/false)",
+                doc = "Whether the active network is metered",
                 format = OutputFormats.Bool
             ) { update -> update.capabilities?.let { UpdateValue.Value(it.metered) } ?: UpdateValue.Skip }
         )
@@ -343,7 +343,7 @@ class ConnectivityProvider(
         registry.registerFile(
             "/net/vpn",
             connectivityNode(
-                doc = "Whether a VPN transport is currently active (true/false)",
+                doc = "Whether a VPN transport is currently active",
                 format = OutputFormats.Bool
             ) { update -> update.capabilities?.let { UpdateValue.Value(it.vpn) } ?: UpdateValue.Skip }
         )
@@ -351,7 +351,7 @@ class ConnectivityProvider(
         registry.registerFile(
             "/net/airplane_mode",
             netNode(
-                doc = "Whether airplane mode is enabled (true/false)",
+                doc = "Whether airplane mode is enabled",
                 format = OutputFormats.Bool,
                 watcher = source::watchAirplaneMode
             ) { source.isAirplaneMode() }
@@ -360,7 +360,7 @@ class ConnectivityProvider(
         registry.registerFile(
             "/net/interface",
             connectivityNode(
-                doc = "Active default network interface name (or none)",
+                doc = "Active default network interface name",
                 format = OPTIONAL_INTERFACE_FORMAT
             ) { update -> update.link?.let { UpdateValue.Value(it.interfaceName) } ?: UpdateValue.Skip }
         )
@@ -368,7 +368,7 @@ class ConnectivityProvider(
         registry.registerFile(
             "/net/ip",
             connectivityNode(
-                doc = "IP addresses assigned to the active default network (space-separated, or none)",
+                doc = "IP addresses assigned to the active default network",
                 format = IP_LIST_FORMAT
             ) { update -> update.link?.let { UpdateValue.Value(it.ipAddresses) } ?: UpdateValue.Skip }
         )
@@ -376,7 +376,7 @@ class ConnectivityProvider(
         registry.registerFile(
             "/net/dns",
             connectivityNode(
-                doc = "DNS server addresses for the active default network (space-separated, or none)",
+                doc = "DNS server addresses for the active default network",
                 format = IP_LIST_FORMAT
             ) { update -> update.link?.let { UpdateValue.Value(it.dnsServers) } ?: UpdateValue.Skip }
         )

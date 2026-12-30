@@ -108,7 +108,12 @@ class MediaProviderTest {
     fun controlSendsCommands() {
         val source = FakeMediaSource(playing)
         val vfs = vfs(source)
-        MediaCommand.entries.forEach { vfs.action("/media/control", rawArgs = listOf(it.wireName)) }
+        MediaCommand.entries.forEach {
+            assertEquals(
+                com.kyufie.phonefs.vfs.ActionOutput.Ok,
+                vfs.action("/media/control", rawArgs = listOf(it.wireName))
+            )
+        }
         assertEquals(MediaCommand.entries.toList(), source.commands)
         assertThrows(ProviderException.InvalidValueException::class.java) {
             vfs.action("/media/control", rawArgs = listOf("stop"))

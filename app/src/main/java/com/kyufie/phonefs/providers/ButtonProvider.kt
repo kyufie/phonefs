@@ -141,7 +141,7 @@ class ButtonProvider(
         registry.registerFile(
             "/button/events",
             eventsNode(
-                doc = "Presses of any button as TSV (event, button, time_ms, held_ms), event is down or up",
+                doc = "Presses of any hardware button",
                 buttons = Button.entries.toSet(),
                 format = ALL_EVENTS_FORMAT
             )
@@ -152,7 +152,7 @@ class ButtonProvider(
             registry.registerFile(
                 "$base/events",
                 eventsNode(
-                    doc = "Presses of this button as TSV (event, time_ms, held_ms), event is down or up",
+                    doc = "Presses of this button",
                     buttons = setOf(button),
                     supported = supported,
                     format = BUTTON_EVENTS_FORMAT
@@ -184,7 +184,7 @@ class ButtonProvider(
     private fun grabNode(button: Button, supported: Boolean): FileNode =
         object : ReadableFileNode<Boolean>, WritableFileNode<Boolean>, WatchableFileNode<Boolean> {
             override val doc =
-                "Whether presses are hidden from Android while this button is watched (true/false)"
+                "Whether presses are hidden from Android while this button is watched"
             override val outputFormat = OutputFormats.Bool
 
             override fun isSupported(): Boolean = supported

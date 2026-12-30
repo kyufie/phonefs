@@ -13,6 +13,7 @@ import com.kyufie.phonefs.vfs.ReadableFileNode
 import com.kyufie.phonefs.vfs.TextOutputFormat
 import com.kyufie.phonefs.vfs.VfsDriver
 import com.kyufie.phonefs.vfs.VfsRegistry
+import com.kyufie.phonefs.vfs.VfsUnit
 import com.kyufie.phonefs.vfs.WatchableFileNode
 import com.kyufie.phonefs.vfs.subscribeStateChanges
 import java.util.concurrent.Executors
@@ -119,7 +120,8 @@ class BatteryProvider internal constructor(
             "/battery/capacity",
             batteryNode(
                 format = OutputFormats.Integer,
-                doc = "Remaining battery capacity (0-100%)",
+                unit = VfsUnit.PERCENT,
+                doc = "Remaining battery charge",
                 reader = ::readCapacity
             )
         )
@@ -127,7 +129,7 @@ class BatteryProvider internal constructor(
             "/battery/status",
             batteryNode(
                 format = STATUS_FORMAT,
-                doc = "Charging status (charging, discharging, full, not_charging, unknown)",
+                doc = "Charging status",
                 reader = ::readStatus
             )
         )
@@ -135,7 +137,7 @@ class BatteryProvider internal constructor(
             "/battery/plugged",
             batteryNode(
                 format = PLUGGED_FORMAT,
-                doc = "Power source (none, ac, usb, wireless, dock)",
+                doc = "Connected power sources",
                 reader = ::readPlugged
             )
         )
@@ -143,7 +145,7 @@ class BatteryProvider internal constructor(
             "/battery/health",
             batteryNode(
                 format = HEALTH_FORMAT,
-                doc = "Battery health (good, overheat, dead, over_voltage, cold, unknown)",
+                doc = "Battery health",
                 reader = ::readHealth
             )
         )
@@ -151,7 +153,7 @@ class BatteryProvider internal constructor(
             "/battery/present",
             batteryNode(
                 format = OutputFormats.Bool,
-                doc = "Whether a battery is present (true/false)",
+                doc = "Whether a battery is present",
                 reader = ::readPresent
             )
         )
@@ -159,7 +161,8 @@ class BatteryProvider internal constructor(
             "/battery/temperature",
             batteryNode(
                 format = OutputFormats.DoubleDecimal,
-                doc = "Battery temperature in degrees Celsius",
+                unit = VfsUnit.CELSIUS,
+                doc = "Battery temperature",
                 reader = ::readTemperatureC
             )
         )
@@ -167,7 +170,8 @@ class BatteryProvider internal constructor(
             "/battery/voltage",
             batteryNode(
                 format = OutputFormats.Integer,
-                doc = "Battery voltage in millivolts (mV)",
+                unit = VfsUnit.MILLIVOLTS,
+                doc = "Battery voltage",
                 reader = ::readVoltageMv
             )
         )
@@ -185,19 +189,22 @@ class BatteryProvider internal constructor(
             registry,
             "/battery/current_now",
             BatteryManager.BATTERY_PROPERTY_CURRENT_NOW,
-            "Instantaneous battery current in microamperes (uA)"
+            VfsUnit.MICROAMPERES,
+            "Instantaneous battery current"
         )
         registerIntProperty(
             registry,
             "/battery/current_average",
             BatteryManager.BATTERY_PROPERTY_CURRENT_AVERAGE,
-            "Average battery current in microamperes (uA)"
+            VfsUnit.MICROAMPERES,
+            "Average battery current"
         )
         registerIntProperty(
             registry,
             "/battery/charge_counter",
             BatteryManager.BATTERY_PROPERTY_CHARGE_COUNTER,
-            "Remaining battery charge in microampere-hours (uAh)"
+            VfsUnit.MICROAMPERE_HOURS,
+            "Remaining battery charge capacity"
         )
     }
 
@@ -205,12 +212,14 @@ class BatteryProvider internal constructor(
         registry: VfsRegistry,
         path: String,
         property: Int,
+        unit: VfsUnit,
         doc: String
     ) {
         registry.registerFile(
             path,
             polledBatteryNode(
                 format = OutputFormats.Integer,
+                unit = unit,
                 supported = { source.getIntProperty(property) != Int.MIN_VALUE },
                 doc = doc
             ) {
@@ -221,11 +230,13 @@ class BatteryProvider internal constructor(
 
     private fun <T> polledBatteryNode(
         format: TextOutputFormat<T>,
+        unit: VfsUnit? = null,
         supported: () -> Boolean = { true },
         doc: String,
         reader: () -> T
     ): FileNode = object : ReadableFileNode<T>, WatchableFileNode<T> {
         override val doc: String = doc
+        override val unit: VfsUnit? = unit
         override val outputFormat: TextOutputFormat<T> = format
 
         override fun isSupported(): Boolean = supported()
@@ -243,6 +254,7 @@ class BatteryProvider internal constructor(
 
     private fun <T> batteryNode(
         format: TextOutputFormat<T>,
+        unit: VfsUnit? = null,
         watchable: Boolean = true,
         supported: () -> Boolean = { true },
         doc: String,
@@ -251,6 +263,7 @@ class BatteryProvider internal constructor(
         if (!watchable) {
             return object : ReadableFileNode<T> {
                 override val doc: String = doc
+                override val unit: VfsUnit? = unit
                 override val outputFormat: TextOutputFormat<T> = format
                 override fun isSupported(): Boolean = supported()
                 override fun readValue(): T = reader(source.stickyBatteryIntent())
@@ -258,6 +271,7 @@ class BatteryProvider internal constructor(
         }
         return object : ReadableFileNode<T>, WatchableFileNode<T> {
             override val doc: String = doc
+            override val unit: VfsUnit? = unit
             override val outputFormat: TextOutputFormat<T> = format
 
             override fun isSupported(): Boolean = supported()

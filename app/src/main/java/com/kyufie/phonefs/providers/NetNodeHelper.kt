@@ -11,6 +11,7 @@ import com.kyufie.phonefs.vfs.ReadableFileNode
 import com.kyufie.phonefs.vfs.TextOutputFormat
 import com.kyufie.phonefs.vfs.VfsOperation
 import com.kyufie.phonefs.vfs.VfsPermission
+import com.kyufie.phonefs.vfs.VfsUnit
 import com.kyufie.phonefs.vfs.WatchableFileNode
 import com.kyufie.phonefs.vfs.subscribeStateChanges
 
@@ -86,6 +87,7 @@ internal fun watchTransportNetwork(
 internal fun <T> netNode(
     doc: String,
     format: TextOutputFormat<T>,
+    unit: VfsUnit? = null,
     watchable: Boolean = true,
     supported: () -> Boolean = { true },
     permissions: Set<VfsPermission> = emptySet(),
@@ -96,6 +98,7 @@ internal fun <T> netNode(
     if (!canWatch) {
         return object : ReadableFileNode<T> {
             override val doc: String = doc
+            override val unit: VfsUnit? = unit
             override val outputFormat: TextOutputFormat<T> = format
 
             override fun isSupported(): Boolean = supported()
@@ -107,6 +110,7 @@ internal fun <T> netNode(
     }
     return object : ReadableFileNode<T>, WatchableFileNode<T> {
         override val doc: String = doc
+        override val unit: VfsUnit? = unit
         override val outputFormat: TextOutputFormat<T> = format
 
         override fun isSupported(): Boolean = supported()

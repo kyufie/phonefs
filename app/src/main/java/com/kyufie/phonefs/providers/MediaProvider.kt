@@ -18,6 +18,7 @@ import com.kyufie.phonefs.vfs.VfsOperation
 import com.kyufie.phonefs.vfs.VfsPermission
 import com.kyufie.phonefs.vfs.VfsPermissions
 import com.kyufie.phonefs.vfs.VfsRegistry
+import com.kyufie.phonefs.vfs.VfsUnit
 import com.kyufie.phonefs.vfs.WatchableFileNode
 import com.kyufie.phonefs.vfs.WritableFileNode
 import com.kyufie.phonefs.vfs.subscribeStateChanges
@@ -90,28 +91,28 @@ class MediaProvider(
         registry.registerFile(
             "/media/state",
             watchableNode(
-                doc = "Playback state (playing, paused, stopped, none)",
+                doc = "Playback state",
                 format = STATE_FORMAT
             ) { it?.state ?: MediaState.NONE }
         )
         registry.registerFile(
             "/media/title",
             watchableNode(
-                doc = "Track title, with backslashes and control characters escaped",
+                doc = "Track title",
                 format = OPTIONAL_ESCAPED_LINE
             ) { it?.title }
         )
         registry.registerFile(
             "/media/artist",
             watchableNode(
-                doc = "Track artist, with backslashes and control characters escaped",
+                doc = "Track artist",
                 format = OPTIONAL_ESCAPED_LINE
             ) { it?.artist }
         )
         registry.registerFile(
             "/media/album",
             watchableNode(
-                doc = "Track album, with backslashes and control characters escaped",
+                doc = "Track album",
                 format = OPTIONAL_ESCAPED_LINE
             ) { it?.album }
         )
@@ -125,14 +126,15 @@ class MediaProvider(
         registry.registerFile(
             "/media/duration_ms",
             watchableNode(
-                doc = "Track length in milliseconds of media time, or none if unknown",
-                format = OPTIONAL_LONG
+                doc = "Track length of media time",
+                format = OPTIONAL_LONG,
+                unit = VfsUnit.MILLISECONDS
             ) { it?.durationMs }
         )
         registry.registerFile(
             "/media/speed",
             watchableNode(
-                doc = "Playback speed reported by the app (e.g. 1.0, 1.5), or none",
+                doc = "Playback speed multiplier reported by the app (e.g. 1.0, 1.5)",
                 format = OPTIONAL_FLOAT
             ) { it?.speed }
         )
@@ -140,7 +142,10 @@ class MediaProvider(
         registry.registerFile("/media/control", ControlNode())
     }
 
-    private abstract class MediaNode(override val doc: String) : FileNode {
+    private abstract class MediaNode(
+        override val doc: String,
+        override val unit: VfsUnit? = null
+    ) : FileNode {
         override fun requiredPermissions(op: VfsOperation): Set<VfsPermission> =
             setOf(VfsPermissions.NOTIFICATION_LISTENER)
     }
@@ -148,10 +153,11 @@ class MediaProvider(
     private fun <T> watchableNode(
         doc: String,
         format: TextOutputFormat<T>,
+        unit: VfsUnit? = null,
         selector: (MediaSnapshot?) -> T
     ): FileNode {
         val readCurrent = { selector(source.snapshot()) }
-        return object : MediaNode(doc), ReadableFileNode<T>, WatchableFileNode<T> {
+        return object : MediaNode(doc, unit), ReadableFileNode<T>, WatchableFileNode<T> {
             override val outputFormat = format
 
             override fun readValue(): T = readCurrent()
@@ -162,11 +168,12 @@ class MediaProvider(
     }
 
     private inner class PositionNode :
-        MediaNode("Estimated position in milliseconds of media time (or none). Write to seek"),
+        MediaNode("Estimated playback position in media time. Write to seek", VfsUnit.MILLISECONDS),
         ReadableFileNode<Long?>,
         WritableFileNode<Int> {
 
         override val outputFormat: OutputFormat<Long?> = OPTIONAL_LONG
+        override val writeFormat: ArgType = ArgType.Integer(min = 0)
 
         override fun readValue(): Long? =
             source.snapshot()?.estimatedPositionMs(source.elapsedRealtimeMs())
@@ -193,6 +200,7 @@ class MediaProvider(
         MediaNode("Control media playback"),
         ActionFileNode {
 
+        override val outputFormat = OutputFormats.Ok
         override val actionArgs = listOf(
             ActionArg(
                 name = "command",
@@ -206,7 +214,7 @@ class MediaProvider(
             val name = args.string("command")
             val command = MediaCommand.entries.first { it.wireName == name }
             if (!source.send(command)) throw noSession()
-            return ActionOutput.Text("")
+            return ActionOutput.Ok
         }
     }
 

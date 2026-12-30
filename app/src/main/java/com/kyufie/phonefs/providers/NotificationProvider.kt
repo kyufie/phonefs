@@ -275,8 +275,7 @@ class NotificationProvider(
     private inner class ListNode :
         ReadableFileNode<List<NotificationRecord>>,
         WatchableFileNode<List<NotificationRecord>> {
-        override val doc =
-            "Active notifications as TSV (id, package, time_ms, ongoing, title, text)"
+        override val doc = "Currently active notifications"
         override val outputFormat = LIST_FORMAT
 
         override fun requiredPermissions(op: VfsOperation): Set<VfsPermission> {
@@ -297,8 +296,7 @@ class NotificationProvider(
     }
 
     private inner class EventsNode : WatchableFileNode<NotificationEvent> {
-        override val doc =
-            "Notification lifecycle events as TSV (event, id, package, time_ms, ongoing, title, text)"
+        override val doc = "Notification lifecycle event stream"
         override val outputFormat = EVENT_FORMAT
         override val watchMode = WatchMode.EVENT
 
@@ -316,6 +314,7 @@ class NotificationProvider(
 
     private inner class DismissNode : ActionFileNode {
         override val doc = "Dismiss a notification by id, or 'all' for all dismissible"
+        override val outputFormat = OutputFormats.Ok
         override val actionArgs = listOf(ActionArg("id", ArgType.Text(), required = true, doc = "Notification id, or 'all' for all dismissible"))
 
         override fun requiredPermissions(op: VfsOperation): Set<VfsPermission> {
@@ -326,10 +325,10 @@ class NotificationProvider(
             val target = args.string("id").trim()
             if (target == "all") {
                 source.dismissAll()
-                return ActionOutput.Text("")
+                return ActionOutput.Ok
             }
             when (source.dismiss(target)) {
-                NotificationDismissResult.DISMISSED -> return ActionOutput.Text("")
+                NotificationDismissResult.DISMISSED -> return ActionOutput.Ok
                 NotificationDismissResult.NOT_FOUND ->
                     throw ProviderException.InvalidValueException("No active notification with id: $target")
                 NotificationDismissResult.NOT_DISMISSIBLE ->
@@ -339,7 +338,8 @@ class NotificationProvider(
     }
 
     private inner class PostNode : ActionFileNode {
-        override val doc = "Post a plain-text notification"
+        override val doc = "Post a plain-text notification and return its id"
+        override val outputFormat = OutputFormats.Line(allowBlank = false)
         override val actionArgs = listOf(
             ActionArg("text", ArgType.Text(), required = true, doc = "Notification body text"),
             ActionArg("title", ArgType.Text(allowBlank = true), default = "PhoneFS", doc = "Optional notification title"),

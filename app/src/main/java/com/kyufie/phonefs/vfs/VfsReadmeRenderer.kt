@@ -36,10 +36,14 @@ internal object VfsReadmeRenderer {
 
     private fun renderLines(dir: DirectoryNode): List<String> {
         val permissionsById = linkedMapOf<String, Pair<Int, VfsPermission>>()
+        val formatRows = mutableListOf<FormatDocRow>()
         val actionNodes = mutableListOf<Pair<String, List<ActionArg>>>()
         val documented = dir.entries().mapNotNull { (name, child) ->
             if (name != README_NAME && child is FileNode) {
                 val citation = buildPermissionCitation(child, permissionsById)
+                describeNodeFormat(child)?.let { formatDesc ->
+                    formatRows.add(FormatDocRow(name, formatDesc))
+                }
                 if (child is ActionFileNode && VfsOperation.ACTION in child.capabilities && child.actionArgs.isNotEmpty()) {
                     actionNodes.add(name to child.actionArgs)
                 }
@@ -69,13 +73,27 @@ internal object VfsReadmeRenderer {
                     add("[$index] ${permission.id}: ${permission.description}")
                 }
             }
+            if (formatRows.isNotEmpty()) {
+                add("")
+                add("Formats:")
+                val maxNameLen = formatRows.maxOf { it.name.length }
+                for (row in formatRows) {
+                    val namePad = " ".repeat(maxNameLen - row.name.length + 2)
+                    add("${row.name}$namePad${row.formatDesc}")
+                }
+            }
             if (actionNodes.isNotEmpty()) {
                 add("")
                 add("Actions:")
                 for ((name, args) in actionNodes) {
                     add(name)
                     val rows = args.map { arg ->
-                        val typeDesc = arg.type.describe()
+                        val typeDesc = buildString {
+                            append(arg.type.describe())
+                            if (arg.unit != null) {
+                                append(" [").append(arg.unit.symbol).append(']')
+                            }
+                        }
                         val status = when {
                             arg.required -> "required"
                             arg.default != null -> "default=${arg.default}"
@@ -92,6 +110,33 @@ internal object VfsReadmeRenderer {
                         val statusPad = " ".repeat(maxStatusLen - row.status.length + 2)
                         add("  ${row.name}$namePad${row.typeDesc}$typePad${row.status}$statusPad${row.doc}")
                     }
+                }
+            }
+        }
+    }
+
+    private fun describeNodeFormat(node: FileNode): String? {
+        val baseFormat = when (node) {
+            is TypedOutputNode<*> -> node.outputFormat.describe()
+            is ActionFileNode -> node.outputFormat.describe()
+            else -> null
+        }
+        val writeSpec = (node as? WritableFileNode<*>)?.writeFormat?.describe()
+        if (baseFormat == null && writeSpec == null) return null
+
+        return buildString {
+            if (baseFormat != null) {
+                append(baseFormat)
+                if (node.unit != null) {
+                    append(" [").append(node.unit!!.symbol).append(']')
+                }
+                if (writeSpec != null) {
+                    append(" (write: ").append(writeSpec).append(')')
+                }
+            } else {
+                append("write: ").append(writeSpec)
+                if (node.unit != null) {
+                    append(" [").append(node.unit!!.symbol).append(']')
                 }
             }
         }
@@ -131,6 +176,11 @@ internal object VfsReadmeRenderer {
         val mode: String,
         val doc: String,
         val citation: String
+    )
+
+    private data class FormatDocRow(
+        val name: String,
+        val formatDesc: String
     )
 
     private data class ActionDocRow(

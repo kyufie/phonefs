@@ -245,7 +245,8 @@ class VirtualFileSystemTest {
                         registry.registerFile("/battery/capacity", fakeNode("85", writable = false))
                         registry.registerFile("/camera/default/capture", object : ActionFileNode {
                             override val doc = "Capture photo"
-                            override fun action(args: ActionArgs) = ActionOutput.Text("ok")
+                            override val outputFormat = OutputFormats.Ok
+                            override fun action(args: ActionArgs) = ActionOutput.Ok
                         })
                     }
                 }
@@ -302,7 +303,9 @@ class VirtualFileSystemTest {
         assertEquals(
             VfsOutput.Text(
                 "Capabilities: r = read, w = write, o = watch, x = action\n\n" +
-                    "current_now  rwo-  Instantaneous battery current\n"
+                    "current_now  rwo-  Instantaneous battery current\n\n" +
+                    "Formats:\n" +
+                    "current_now  line\n"
             ),
             readme
         )
@@ -529,8 +532,9 @@ class VirtualFileSystemTest {
                         registry.registerFile(
                             "/screen/brightness",
                             object : ReadableFileNode<Int>, WritableFileNode<Int>, WatchableFileNode<Int> {
-                                override val doc = "Screen brightness (0-255)"
+                                override val doc = "Screen brightness"
                                 override val outputFormat = OutputFormats.Integer
+                                override val writeFormat = ArgType.Integer(0, 255)
                                 override fun requiredPermissions(op: VfsOperation): Set<VfsPermission> {
                                     return if (op == VfsOperation.WRITE) setOf(writePerm) else emptySet()
                                 }
@@ -587,11 +591,15 @@ class VirtualFileSystemTest {
             |Capabilities: r = read, w = write, o = watch, x = action
             |Permissions: [n:ops] = required permission for ops (see below)
             |
-            |brightness  rwo-  Screen brightness (0-255) [1:w]
+            |brightness  rwo-  Screen brightness [1:w]
             |width       r-o-  Display width in pixels
             |
             |Permissions:
             |[1] write_settings: Modify system settings
+            |
+            |Formats:
+            |brightness  int (write: int(0..255))
+            |width       line
             |
         """.trimMargin()
         assertEquals(VfsOutput.Text(expectedScreenReadme), vfs.read("/screen/README"))
@@ -606,6 +614,10 @@ class VirtualFileSystemTest {
             |Permissions:
             |[1] access_fine_location: Access precise location
             |[2] write_settings: Modify system settings
+            |
+            |Formats:
+            |config  line
+            |ssid    line
             |
         """.trimMargin()
         assertEquals(VfsOutput.Text(expectedNetReadme), vfs.read("/net/README"))
@@ -626,6 +638,7 @@ class VirtualFileSystemTest {
                             "/camera/capture",
                             object : ActionFileNode {
                                 override val doc = "Capture a still JPEG photo"
+                                override val outputFormat = OutputFormats.Binary
                                 override val actionArgs = listOf(
                                     ActionArg("quality", ArgType.Integer(1, 100), default = "90", doc = "JPEG quality"),
                                     ActionArg("flash", ArgType.Choice(listOf("off", "on")), required = true, doc = "Flash mode")
@@ -674,7 +687,7 @@ class VirtualFileSystemTest {
         }
         assertEquals("/camera/capture: Argument 'flash' must be one of off, on: auto", invalidArgument.message)
 
-        // README includes ---x and Actions section
+        // README includes ---x, Formats, and Actions section
         val expectedReadme = """
             |Capabilities: r = read, w = write, o = watch, x = action
             |Permissions: [n:ops] = required permission for ops (see below)
@@ -683,6 +696,9 @@ class VirtualFileSystemTest {
             |
             |Permissions:
             |[1] camera: Capture photos
+            |
+            |Formats:
+            |capture  binary
             |
             |Actions:
             |capture
@@ -738,5 +754,69 @@ class VirtualFileSystemTest {
         assertThrows(VfsException.UnsupportedNodeException::class.java) {
             vfs.read("/dir/blob")
         }
+    }
+
+    @Test
+    fun `generated README renders Formats footer with units, write constraints, and action arg units`() {
+        val vfs = VirtualFileSystem(
+            drivers = listOf(
+                object : VfsDriver {
+                    override fun register(registry: VfsRegistry) {
+                        registry.registerFile(
+                            "/vibrator/default/has_amplitude_control",
+                            StaticFileNode.bool(true, doc = "Whether this vibrator supports amplitude control")
+                        )
+                        registry.registerFile(
+                            "/vibrator/default/timeout",
+                            object : ReadableFileNode<Int>, WritableFileNode<Int> {
+                                override val doc = "Maximum vibration timeout"
+                                override val unit = VfsUnit.MILLISECONDS
+                                override val outputFormat = OutputFormats.Integer
+                                override val writeFormat = ArgType.Integer(min = 1)
+                                override fun readValue() = 5000
+                                override fun validateInput(content: String) = content.trim().toInt()
+                                override fun writeValue(value: Int) = Unit
+                            }
+                        )
+                        registry.registerFile(
+                            "/vibrator/default/vibrate",
+                            object : ActionFileNode {
+                                override val doc = "Trigger a one-shot vibration"
+                                override val outputFormat = OutputFormats.Ok
+                                override val actionArgs = listOf(
+                                    ActionArg(
+                                        name = "duration_ms",
+                                        type = ArgType.Integer(min = 1),
+                                        required = true,
+                                        doc = "Vibration duration",
+                                        unit = VfsUnit.MILLISECONDS
+                                    )
+                                )
+                                override fun action(args: ActionArgs) = ActionOutput.Ok
+                            }
+                        )
+                    }
+                }
+            )
+        )
+
+        val expected = """
+            |Capabilities: r = read, w = write, o = watch, x = action
+            |
+            |has_amplitude_control  r---  Whether this vibrator supports amplitude control
+            |timeout                rw--  Maximum vibration timeout
+            |vibrate                ---x  Trigger a one-shot vibration
+            |
+            |Formats:
+            |has_amplitude_control  bool
+            |timeout                int [ms] (write: int(>=1))
+            |vibrate                ok
+            |
+            |Actions:
+            |vibrate
+            |  duration_ms  int(>=1) [ms]  required  Vibration duration
+            |
+        """.trimMargin()
+        assertEquals(VfsOutput.Text(expected), vfs.read("/vibrator/default/README"))
     }
 }

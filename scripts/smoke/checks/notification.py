@@ -80,15 +80,15 @@ def _check_post_watch_dismiss(ctx: SmokeContext) -> None:
         assert ongoing_row is not None
         ctx.assert_eq(ongoing_row[3], "true", "ongoing notification flag")
 
-        ctx.action_node("/notification/dismiss", plain_id)
+        ctx.assert_eq(ctx.action_node("/notification/dismiss", plain_id), "ok", "dismiss plain")
         _wait_for_id_in_list(ctx, plain_id, present=False)
         posted_ids.remove(plain_id)
 
-        ctx.action_node("/notification/dismiss", kv_id)
+        ctx.assert_eq(ctx.action_node("/notification/dismiss", kv_id), "ok", "dismiss kv")
         _wait_for_id_in_list(ctx, kv_id, present=False)
         posted_ids.remove(kv_id)
 
-        ctx.action_node("/notification/dismiss", ongoing_id)
+        ctx.assert_eq(ctx.action_node("/notification/dismiss", ongoing_id), "ok", "dismiss ongoing")
         _wait_for_id_in_list(ctx, ongoing_id, present=False)
         posted_ids.remove(ongoing_id)
 
@@ -125,7 +125,7 @@ def _check_post_and_immediate_dismiss_without_list(ctx: SmokeContext) -> None:
                 pass
 
     ctx.defer(cleanup)
-    ctx.action_node("/notification/dismiss", posted_id)
+    ctx.assert_eq(ctx.action_node("/notification/dismiss", posted_id), "ok", "immediate dismiss")
     _wait_for_id_in_list(ctx, posted_id, present=False)
     posted_id = ""
 

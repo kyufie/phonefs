@@ -16,6 +16,7 @@ import com.kyufie.phonefs.vfs.StaticFileNode
 import com.kyufie.phonefs.vfs.UnsupportedReadableNode
 import com.kyufie.phonefs.vfs.VfsDriver
 import com.kyufie.phonefs.vfs.VfsRegistry
+import com.kyufie.phonefs.vfs.VfsUnit
 
 data class VibratorInfo(
     val slot: String,
@@ -133,7 +134,7 @@ class VibratorProvider(private val source: VibratorSource) : VfsDriver {
             "/vibrator/present",
             StaticFileNode.bool(
                 value = source.defaultVibrator() != null,
-                doc = "Whether vibrator hardware is present (true/false)"
+                doc = "Whether vibrator hardware is present"
             )
         )
 
@@ -153,29 +154,31 @@ class VibratorProvider(private val source: VibratorSource) : VfsDriver {
             if (info != null) {
                 StaticFileNode.bool(
                     value = info.hasAmplitudeControl,
-                    doc = "Whether this vibrator supports amplitude control (true/false)"
+                    doc = "Whether this vibrator supports amplitude control"
                 )
             } else {
                 UnsupportedReadableNode(
                     outputFormat = OutputFormats.Bool,
-                    doc = "Whether this vibrator supports amplitude control (true/false)"
+                    doc = "Whether this vibrator supports amplitude control"
                 )
             }
         )
         registry.registerFile("$base/vibrate", object : ActionFileNode {
             override val doc = "Trigger a one-shot vibration, preempting any active vibration"
+            override val outputFormat = OutputFormats.Ok
             override val actionArgs = listOf(
                 ActionArg(
                     name = "duration_ms",
                     type = ArgType.Integer(min = 1),
                     required = true,
-                    doc = "Vibration duration in milliseconds (>= 1)"
+                    doc = "Vibration duration",
+                    unit = VfsUnit.MILLISECONDS
                 ),
                 ActionArg(
                     name = "amplitude",
                     type = ArgType.Integer(min = 1, max = 255),
                     required = false,
-                    doc = "Vibration amplitude (1-255, default is device default)"
+                    doc = "Vibration amplitude; defaults to device default"
                 )
             )
 
@@ -190,18 +193,20 @@ class VibratorProvider(private val source: VibratorSource) : VfsDriver {
                     )
                 }
                 source.vibrate(slot, durationMs, amplitude)
-                return ActionOutput.Text("ok\n")
+                return ActionOutput.Ok
             }
         })
 
         registry.registerFile("$base/pattern", object : ActionFileNode {
             override val doc = "Trigger a waveform vibration pattern, preempting any active vibration"
+            override val outputFormat = OutputFormats.Ok
             override val actionArgs = listOf(
                 ActionArg(
                     name = "timings_ms",
                     type = ArgType.Text(),
                     required = true,
-                    doc = "Comma-separated non-negative durations in milliseconds (e.g. 0,200,100,200)"
+                    doc = "Comma-separated non-negative durations (e.g. 0,200,100,200)",
+                    unit = VfsUnit.MILLISECONDS
                 ),
                 ActionArg(
                     name = "amplitudes",
@@ -237,17 +242,18 @@ class VibratorProvider(private val source: VibratorSource) : VfsDriver {
                     parseAmplitudes(raw, timings.size)
                 }
                 source.pattern(slot, timings, amplitudes, repeat)
-                return ActionOutput.Text("ok\n")
+                return ActionOutput.Ok
             }
         })
 
         registry.registerFile("$base/cancel", object : ActionFileNode {
             override val doc = "Stop any ongoing vibration on this vibrator"
+            override val outputFormat = OutputFormats.Ok
 
             override fun isSupported() = supported()
             override fun action(args: ActionArgs): ActionOutput {
                 source.cancel(slot)
-                return ActionOutput.Text("ok\n")
+                return ActionOutput.Ok
             }
         })
     }

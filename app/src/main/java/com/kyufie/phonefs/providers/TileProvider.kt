@@ -129,7 +129,7 @@ class TileProvider(
     override fun register(registry: VfsRegistry) {
         registry.registerFile(
             "/tile/events",
-            eventsNode("Taps on any tile as TSV (event, tile, time_ms)", format = ALL_EVENTS_FORMAT)
+            eventsNode("Taps on any Quick Settings tile", format = ALL_EVENTS_FORMAT)
         )
         for (slot in 1..TILE_COUNT) {
             registerTile(registry, slot)
@@ -154,7 +154,7 @@ class TileProvider(
             "$base/subtitle",
             configNode(
                 slot,
-                doc = "Tile second line, may be empty (Android 10+)",
+                doc = "Tile second line (Android 10+)",
                 supported = subtitleSupported,
                 format = OutputFormats.Line(allowBlank = true),
                 reader = { it.subtitle },
@@ -166,7 +166,7 @@ class TileProvider(
             "$base/state",
             configNode(
                 slot,
-                doc = "Tile state (${TileState.entries.joinToString(", ") { it.wireName }})",
+                doc = "Tile state",
                 format = STATE_FORMAT,
                 reader = { it.state },
                 parser = ValueParsers.choice("state", TileState.entries) { it.wireName },
@@ -177,7 +177,7 @@ class TileProvider(
             "$base/icon",
             configNode(
                 slot,
-                doc = "Tile icon (${TileIcon.entries.joinToString(", ") { it.wireName }})",
+                doc = "Tile icon",
                 format = ICON_FORMAT,
                 reader = { it.icon },
                 parser = ValueParsers.choice("icon", TileIcon.entries) { it.wireName },
@@ -186,7 +186,7 @@ class TileProvider(
         )
         registry.registerFile(
             "$base/events",
-            eventsNode("Taps on this tile as TSV (event, time_ms)", slot, TILE_EVENTS_FORMAT)
+            eventsNode("Taps on this tile", slot, TILE_EVENTS_FORMAT)
         )
     }
 

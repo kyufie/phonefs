@@ -58,7 +58,7 @@ class VibratorProviderTest {
         val vfs = VirtualFileSystem(listOf(VibratorProvider(src)))
 
         val out1 = vfs.action("/vibrator/default/vibrate", rawArgs = listOf("duration_ms=250"))
-        assertEquals(ActionOutput.Text("ok\n"), out1)
+        assertEquals(ActionOutput.Ok, out1)
         assertEquals(Triple("default", 250L, null), src.lastVibrate)
 
         vfs.action("/vibrator/0/vibrate", rawArgs = listOf("duration_ms=100", "amplitude=128"))
@@ -100,7 +100,7 @@ class VibratorProviderTest {
         }
 
         val cancelOut = vfs.action("/vibrator/default/cancel")
-        assertEquals(ActionOutput.Text("ok\n"), cancelOut)
+        assertEquals(ActionOutput.Ok, cancelOut)
         assertEquals("default", src.lastCancel)
     }
 

@@ -243,7 +243,7 @@ class BluetoothProvider(
         registry.registerFile(
             "/net/bluetooth/present",
             netNode(
-                doc = "Whether Bluetooth hardware is present (true/false)",
+                doc = "Whether Bluetooth hardware is present",
                 format = OutputFormats.Bool,
                 watchable = false
             ) { source.isSupported() }
@@ -252,7 +252,7 @@ class BluetoothProvider(
         registry.registerFile(
             "/net/bluetooth/enabled",
             netNode(
-                doc = "Whether the Bluetooth adapter is enabled (true/false)",
+                doc = "Whether the Bluetooth adapter is enabled",
                 format = OutputFormats.Bool,
                 supported = source::isSupported,
                 watcher = source::watch
@@ -262,7 +262,7 @@ class BluetoothProvider(
         registry.registerFile(
             "/net/bluetooth/state",
             netNode(
-                doc = "Bluetooth adapter state (off, turning_on, on, turning_off, unknown)",
+                doc = "Bluetooth adapter state",
                 format = ADAPTER_STATE_FORMAT,
                 supported = source::isSupported,
                 watcher = source::watch
@@ -272,7 +272,7 @@ class BluetoothProvider(
         registry.registerFile(
             "/net/bluetooth/name",
             netNode(
-                doc = "Local Bluetooth adapter name (or none). Requires Bluetooth connect permission on Android 12+",
+                doc = "Local Bluetooth adapter name. Requires Bluetooth connect permission on Android 12+",
                 format = OPTIONAL_NAME_FORMAT,
                 supported = source::isSupported,
                 permissions = btConnectPerm,
@@ -283,7 +283,7 @@ class BluetoothProvider(
         registry.registerFile(
             "/net/bluetooth/scan_mode",
             netNode(
-                doc = "Bluetooth discoverability mode (none, connectable, connectable_discoverable). Requires Bluetooth scan permission on Android 12+",
+                doc = "Bluetooth discoverability mode. Requires Bluetooth scan permission on Android 12+",
                 format = SCAN_MODE_FORMAT,
                 supported = source::isSupported,
                 permissions = btScanPerm,
@@ -294,7 +294,7 @@ class BluetoothProvider(
         registry.registerFile(
             "/net/bluetooth/connected",
             netNode(
-                doc = "Whether at least one Bluetooth device is connected (true/false). Requires Bluetooth connect permission on Android 12+",
+                doc = "Whether at least one Bluetooth device is connected. Requires Bluetooth connect permission on Android 12+",
                 format = OutputFormats.Bool,
                 supported = source::isSupported,
                 permissions = btConnectPerm,
@@ -305,7 +305,7 @@ class BluetoothProvider(
         registry.registerFile(
             "/net/bluetooth/bonded",
             netNode(
-                doc = "Paired Bluetooth devices (address, type, name), or none. Requires Bluetooth connect permission on Android 12+",
+                doc = "Paired Bluetooth devices. Requires Bluetooth connect permission on Android 12+",
                 format = BONDED_LIST_FORMAT,
                 watchable = false,
                 supported = source::isSupported,
@@ -316,7 +316,7 @@ class BluetoothProvider(
         registry.registerFile(
             "/net/bluetooth/ip",
             netNode(
-                doc = "IP addresses assigned to the Bluetooth PAN network (space-separated, or none)",
+                doc = "IP addresses assigned to the Bluetooth PAN network",
                 format = IP_LIST_FORMAT,
                 supported = source::isSupported,
                 watcher = source::watch

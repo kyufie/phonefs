@@ -275,7 +275,10 @@ class NotificationProviderTest {
         }
         val vfs = buildVfs(source)
 
-        vfs.action("/notification/dismiss", rawArgs = listOf("k1"))
+        assertEquals(
+            com.kyufie.phonefs.vfs.ActionOutput.Ok,
+            vfs.action("/notification/dismiss", rawArgs = listOf("k1"))
+        )
         assertEquals(listOf("k1"), source.dismissedIds)
         assertEquals(1, source.active.size)
 
@@ -292,7 +295,10 @@ class NotificationProviderTest {
             vfs.action("/notification/dismiss", rawArgs = listOf("   "))
         }
 
-        vfs.action("/notification/dismiss", rawArgs = listOf("all"))
+        assertEquals(
+            com.kyufie.phonefs.vfs.ActionOutput.Ok,
+            vfs.action("/notification/dismiss", rawArgs = listOf("all"))
+        )
         assertEquals(1, source.dismissedAllCount)
     }
 
@@ -398,6 +404,7 @@ class NotificationProviderTest {
         assertTrue(readme.contains("events"))
         assertTrue(readme.contains("dismiss"))
         assertTrue(readme.contains("post"))
+        assertTrue(readme.contains("Formats:"))
         assertTrue(readme.contains("notification_listener"))
         assertTrue(readme.contains("post_notifications"))
     }

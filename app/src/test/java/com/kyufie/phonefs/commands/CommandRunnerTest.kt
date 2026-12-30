@@ -272,6 +272,7 @@ class CommandRunnerTest {
                 })
                 registry.registerFile("/capture", object : ActionFileNode {
                     override val doc = "Binary action"
+                    override val outputFormat = OutputFormats.Binary
                     override fun action(args: com.kyufie.phonefs.vfs.ActionArgs): ActionOutput {
                         actionCalls++
                         return ActionOutput.Binary(expected)
@@ -313,16 +314,21 @@ class CommandRunnerTest {
             override fun register(registry: VfsRegistry) {
                 registry.registerFile("/device/run", object : ActionFileNode {
                     override val doc = "Run a device action"
+                    override val outputFormat = OutputFormats.Ok
                     override val actionArgs = listOf(
                         ActionArg("message", ArgType.Text(), required = true, doc = "Text"),
                         ActionArg("mode", ArgType.Choice(listOf("high", "low")), default = "low", doc = "Mode"),
                         ActionArg("enabled", ArgType.Bool, default = "false", doc = "Enabled")
                     )
-                    override fun action(args: com.kyufie.phonefs.vfs.ActionArgs) = ActionOutput.Text("")
+                    override fun action(args: com.kyufie.phonefs.vfs.ActionArgs) = ActionOutput.Ok
                 })
             }
         }))
         val actionRunner = CommandRunner(actionVfs)
+        val stdout = StringWriter()
+        val actionRes = actionRunner.execute("action /device/run hello", "/", false, PrintWriter(stdout), PrintWriter(StringWriter()))
+        assertEquals(0, actionRes.exitCode)
+        assertEquals("ok\n", stdout.toString())
         assertEquals(listOf("mode=", "enabled="), actionRunner.complete("action /device/run hello ", "/", false).candidates)
         assertEquals(listOf("high"), actionRunner.complete("action /device/run hello mode=h", "/", false).candidates)
         assertEquals(listOf("true", "false"), actionRunner.complete("action /device/run hello enabled=", "/", false).candidates)

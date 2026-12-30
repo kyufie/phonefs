@@ -2,6 +2,7 @@ package com.kyufie.phonefs.commands
 
 import com.kyufie.phonefs.vfs.ActionOutput
 import com.kyufie.phonefs.vfs.NodeType
+import com.kyufie.phonefs.vfs.OutputFormats
 import com.kyufie.phonefs.vfs.ProviderException
 import com.kyufie.phonefs.vfs.VfsException
 import com.kyufie.phonefs.vfs.VfsOutput
@@ -104,7 +105,8 @@ internal class CommandHandlers(private val vfs: VirtualFileSystem) {
         }
         val output = vfs.action(args[0], cwd, args.drop(1))
         when (output) {
-            is ActionOutput.Text -> if (output.text.isNotEmpty()) stdout.print(output.text)
+            ActionOutput.Ok -> stdout.print(OutputFormats.Ok.format(Unit))
+            is ActionOutput.Text -> stdout.print(output.text)
             is ActionOutput.Binary -> {
                 if (!writeBinaryOutput(output.bytes, stdout, rawStdout, stderr)) {
                     return CommandResult(1)

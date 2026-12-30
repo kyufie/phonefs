@@ -16,6 +16,7 @@ import com.kyufie.phonefs.vfs.OutputFormats
 import com.kyufie.phonefs.vfs.VfsDriver
 import com.kyufie.phonefs.vfs.VfsPermissions
 import com.kyufie.phonefs.vfs.VfsRegistry
+import com.kyufie.phonefs.vfs.VfsUnit
 
 enum class WifiState(val wireName: String) {
     CONNECTED("connected"),
@@ -212,7 +213,7 @@ class WifiProvider(
         registry.registerFile(
             "/net/wifi/present",
             netNode(
-                doc = "Whether Wi-Fi hardware is present (true/false)",
+                doc = "Whether Wi-Fi hardware is present",
                 format = OutputFormats.Bool,
                 watchable = false
             ) { source.isSupported() }
@@ -221,7 +222,7 @@ class WifiProvider(
         registry.registerFile(
             "/net/wifi/enabled",
             netNode(
-                doc = "Whether the Wi-Fi radio is enabled (true/false)",
+                doc = "Whether the Wi-Fi radio is enabled",
                 format = OutputFormats.Bool,
                 supported = source::isSupported,
                 watcher = source::watch
@@ -231,7 +232,7 @@ class WifiProvider(
         registry.registerFile(
             "/net/wifi/state",
             netNode(
-                doc = "Wi-Fi adapter and connection state (connected, disconnected, disabled, enabling, disabling, unknown)",
+                doc = "Wi-Fi adapter and connection state",
                 format = STATE_FORMAT,
                 supported = source::isSupported,
                 watcher = source::watch
@@ -241,7 +242,7 @@ class WifiProvider(
         registry.registerFile(
             "/net/wifi/ssid",
             netNode(
-                doc = "Connected Wi-Fi network SSID (or none). Requires location permission",
+                doc = "Connected Wi-Fi network SSID. Requires location permission",
                 format = OPTIONAL_LINE_FORMAT,
                 supported = source::isSupported,
                 permissions = locationPerm,
@@ -252,7 +253,7 @@ class WifiProvider(
         registry.registerFile(
             "/net/wifi/bssid",
             netNode(
-                doc = "Connected Wi-Fi access point BSSID (or none). Requires location permission",
+                doc = "Connected Wi-Fi access point BSSID. Requires location permission",
                 format = OPTIONAL_LINE_FORMAT,
                 supported = source::isSupported,
                 permissions = locationPerm,
@@ -263,8 +264,9 @@ class WifiProvider(
         registry.registerFile(
             "/net/wifi/rssi",
             netNode(
-                doc = "Connected Wi-Fi signal strength in dBm (or none)",
+                doc = "Connected Wi-Fi signal strength",
                 format = OPTIONAL_INT_FORMAT,
+                unit = VfsUnit.DBM,
                 supported = source::isSupported,
                 watcher = source::watch
             ) { source.snapshot().rssiDbm }
@@ -273,8 +275,9 @@ class WifiProvider(
         registry.registerFile(
             "/net/wifi/link_speed",
             netNode(
-                doc = "Connected Wi-Fi link speed in Mbps (or none)",
+                doc = "Connected Wi-Fi link speed",
                 format = OPTIONAL_INT_FORMAT,
+                unit = VfsUnit.MBPS,
                 supported = source::isSupported,
                 watcher = source::watch
             ) { source.snapshot().linkSpeedMbps }
@@ -283,8 +286,9 @@ class WifiProvider(
         registry.registerFile(
             "/net/wifi/frequency",
             netNode(
-                doc = "Connected Wi-Fi channel frequency in MHz (or none)",
+                doc = "Connected Wi-Fi channel frequency",
                 format = OPTIONAL_INT_FORMAT,
+                unit = VfsUnit.MHZ,
                 supported = source::isSupported,
                 watcher = source::watch
             ) { source.snapshot().frequencyMhz }
@@ -293,7 +297,7 @@ class WifiProvider(
         registry.registerFile(
             "/net/wifi/security",
             netNode(
-                doc = "Connected Wi-Fi security type (open, wep, wpa2, wpa3, owe, eap, unknown, none)",
+                doc = "Connected Wi-Fi security type",
                 format = SECURITY_FORMAT,
                 supported = source::isSupported,
                 watcher = source::watch
@@ -303,7 +307,7 @@ class WifiProvider(
         registry.registerFile(
             "/net/wifi/ip",
             netNode(
-                doc = "IP addresses assigned to the Wi-Fi network (space-separated, or none)",
+                doc = "IP addresses assigned to the Wi-Fi network",
                 format = IP_LIST_FORMAT,
                 supported = source::isSupported,
                 watcher = source::watch

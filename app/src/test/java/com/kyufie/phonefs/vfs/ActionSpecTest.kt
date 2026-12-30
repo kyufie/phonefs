@@ -133,5 +133,11 @@ class ActionSpecTest {
         val b = ActionOutput.Binary(byteArrayOf(1, 2, 3))
         assertEquals(a, b)
         assertEquals(a.hashCode(), b.hashCode())
+
+        assertThrows(IllegalArgumentException::class.java) {
+            ActionOutput.Text("")
+        }
+        val argWithUnit = ActionArg("duration", ArgType.Integer(min = 1), doc = "Duration", unit = VfsUnit.MILLISECONDS)
+        assertEquals(VfsUnit.MILLISECONDS, argWithUnit.unit)
     }
 }

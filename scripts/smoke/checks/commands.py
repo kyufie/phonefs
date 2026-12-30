@@ -71,15 +71,25 @@ def _check_readmes_recursive(ctx: SmokeContext) -> None:
         ctx.assert_in("Capabilities: r = read, w = write, o = watch", content, readme_path)
 
         documented_names: set[str] = set()
-        in_footer = False
+        format_names: set[str] = set()
+        section: str | None = None
         for raw_line in content.splitlines():
             line = raw_line.strip()
             if not line:
                 continue
-            if line in ("Permissions:", "Actions:"):
-                in_footer = True
+            if line == "Permissions:":
+                section = "permissions"
                 continue
-            if in_footer or line.startswith(("phonefs ", "Commands:", "Capabilities:", "Permissions:")):
+            if line == "Formats:":
+                section = "formats"
+                continue
+            if line == "Actions:":
+                section = "actions"
+                continue
+            if section == "formats":
+                format_names.add(line.split()[0])
+                continue
+            if section is not None or line.startswith(("phonefs ", "Commands:", "Capabilities:", "Permissions:")):
                 continue
             match = README_ENTRY_RE.match(line)
             ctx.assert_true(match is not None, f"Malformed README line in {readme_path}: {line!r}")
@@ -87,6 +97,7 @@ def _check_readmes_recursive(ctx: SmokeContext) -> None:
             documented_names.add(match.group(1))
 
         ctx.assert_true(bool(documented_names), f"No documented nodes in {readme_path}")
+        ctx.assert_eq(format_names, documented_names, f"{readme_path} Formats entries mismatch")
         for name in documented_names:
             ctx.assert_in(name, files, f"{readme_path} entry missing from ls {current}")
 

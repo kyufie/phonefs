@@ -9,6 +9,7 @@ import android.os.Looper
 import android.provider.Settings
 import android.view.Display
 import android.view.Surface
+import com.kyufie.phonefs.vfs.ArgType
 import com.kyufie.phonefs.vfs.Dimensions
 import com.kyufie.phonefs.vfs.FileNode
 import com.kyufie.phonefs.vfs.OutputFormat
@@ -22,6 +23,7 @@ import com.kyufie.phonefs.vfs.VfsOperation
 import com.kyufie.phonefs.vfs.VfsPermission
 import com.kyufie.phonefs.vfs.VfsPermissions
 import com.kyufie.phonefs.vfs.VfsRegistry
+import com.kyufie.phonefs.vfs.VfsUnit
 import com.kyufie.phonefs.vfs.WatchableFileNode
 import com.kyufie.phonefs.vfs.WritableFileNode
 import com.kyufie.phonefs.vfs.subscribeStateChanges
@@ -276,8 +278,9 @@ class ScreenProvider(
         registry.registerFile(
             "/screen/brightness",
             writableWatchedNode(
-                doc = "Screen brightness level ($MIN_BRIGHTNESS-$MAX_BRIGHTNESS). 1 for lowest active brightness, 0 means off and may be ignored",
+                doc = "Screen brightness level. 1 for lowest active brightness; 0 means off and may be ignored",
                 format = OutputFormats.Integer,
+                writeFormat = ArgType.Integer(MIN_BRIGHTNESS, MAX_BRIGHTNESS),
                 reader = source::getBrightness,
                 validator = ValueParsers.integer("brightness", MIN_BRIGHTNESS..MAX_BRIGHTNESS),
                 writer = source::setBrightness,
@@ -288,7 +291,7 @@ class ScreenProvider(
         registry.registerFile(
             "/screen/brightness_mode",
             writableWatchedNode(
-                doc = "Screen brightness mode (manual, auto)",
+                doc = "Screen brightness adjustment mode",
                 format = BRIGHTNESS_MODE_FORMAT,
                 reader = source::getBrightnessMode,
                 validator = ValueParsers.choice("brightness mode", BrightnessMode.entries) { it.wireValue },
@@ -300,8 +303,10 @@ class ScreenProvider(
         registry.registerFile(
             "/screen/timeout",
             writableWatchedNode(
-                doc = "Screen off timeout in milliseconds",
+                doc = "Screen off inactivity timeout",
                 format = OutputFormats.Integer,
+                unit = VfsUnit.MILLISECONDS,
+                writeFormat = ArgType.Integer(min = 1),
                 reader = source::getTimeoutMs,
                 validator = ValueParsers.integer("timeout", minimum = 1),
                 writer = source::setTimeoutMs,
@@ -312,7 +317,7 @@ class ScreenProvider(
         registry.registerFile(
             "/screen/auto_rotate",
             writableWatchedNode(
-                doc = "Whether automatic screen rotation is enabled (true/false)",
+                doc = "Whether automatic screen rotation is enabled",
                 format = OutputFormats.Bool,
                 reader = source::getAutoRotate,
                 validator = ValueParsers.boolean("auto_rotate"),
@@ -324,8 +329,9 @@ class ScreenProvider(
         registry.registerFile(
             "/screen/rotation",
             writableWatchedNode(
-                doc = "Display rotation in degrees (0, 90, 180, 270). Requires auto_rotate=false to take effect",
+                doc = "Display rotation. Requires auto_rotate=false to take effect",
                 format = ROTATION_FORMAT,
+                unit = VfsUnit.DEGREES,
                 reader = { source.displaySnapshot().rotationDegrees },
                 validator = { content ->
                     val trimmed = content.trim()
@@ -345,7 +351,7 @@ class ScreenProvider(
         registry.registerFile(
             "/screen/state",
             watchedDisplayNode(
-                doc = "Display power state (on, off, doze, doze_suspend, vr, on_suspend, unknown)",
+                doc = "Display power state",
                 format = DISPLAY_STATE_FORMAT
             ) { it.state }
         )
@@ -353,23 +359,26 @@ class ScreenProvider(
         registry.registerFile(
             "/screen/refresh_rate",
             watchedDisplayNode(
-                doc = "Active display refresh rate in Hz",
-                format = OutputFormats.FloatDecimal
+                doc = "Active display refresh rate",
+                format = OutputFormats.FloatDecimal,
+                unit = VfsUnit.HZ
             ) { it.refreshRateHz }
         )
 
         registry.registerFile(
             "/screen/resolution",
             watchedDisplayNode(
-                doc = "Display physical resolution in pixels (<width>x<height>)",
-                format = OutputFormats.DimensionsValue
+                doc = "Display physical resolution",
+                format = OutputFormats.DimensionsValue,
+                unit = VfsUnit.PIXELS
             ) { Dimensions(it.widthPx, it.heightPx) }
         )
 
         registry.registerFile(
             "/screen/density",
             object : ReadableFileNode<Int> {
-                override val doc: String = "Display pixel density in DPI"
+                override val doc: String = "Display pixel density"
+                override val unit: VfsUnit = VfsUnit.DPI
                 override val outputFormat: OutputFormat<Int> = OutputFormats.Integer
 
                 override fun readValue(): Int = source.displaySnapshot().densityDpi
@@ -380,6 +389,8 @@ class ScreenProvider(
     private fun <T> writableWatchedNode(
         doc: String,
         format: TextOutputFormat<T>,
+        unit: VfsUnit? = null,
+        writeFormat: ArgType? = null,
         reader: () -> T,
         validator: (String) -> T,
         writer: (T) -> Unit,
@@ -387,7 +398,9 @@ class ScreenProvider(
         writePermissions: Set<VfsPermission> = setOf(VfsPermissions.WRITE_SETTINGS)
     ): FileNode = object : ReadableFileNode<T>, WritableFileNode<T>, WatchableFileNode<T> {
         override val doc: String = doc
+        override val unit: VfsUnit? = unit
         override val outputFormat: TextOutputFormat<T> = format
+        override val writeFormat: ArgType? = writeFormat
 
         override fun requiredPermissions(op: VfsOperation): Set<VfsPermission> {
             return if (op == VfsOperation.WRITE) writePermissions else emptySet()
@@ -406,11 +419,13 @@ class ScreenProvider(
     private fun <T> watchedDisplayNode(
         doc: String,
         format: TextOutputFormat<T>,
+        unit: VfsUnit? = null,
         selector: (DisplaySnapshot) -> T
     ): FileNode {
         val readCurrent = { selector(source.displaySnapshot()) }
         return object : ReadableFileNode<T>, WatchableFileNode<T> {
             override val doc: String = doc
+            override val unit: VfsUnit? = unit
             override val outputFormat: TextOutputFormat<T> = format
 
             override fun readValue(): T = readCurrent()
