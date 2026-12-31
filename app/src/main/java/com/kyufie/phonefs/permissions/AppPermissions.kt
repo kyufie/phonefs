@@ -8,6 +8,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
+import android.os.Environment
 import android.os.PowerManager
 import android.provider.Settings
 import androidx.activity.ComponentActivity
@@ -105,10 +106,7 @@ object AppPermissionRegistry {
     )
 
     val DRAW_OVERLAYS: AppPermission = SettingsIntentPermission(
-        permission = VfsPermission(
-            id = "system_alert_window",
-            description = "Appear on top of other apps"
-        ),
+        permission = VfsPermissions.SYSTEM_ALERT_WINDOW,
         checker = { context -> Settings.canDrawOverlays(context) },
         intentFactory = { context ->
             Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION).apply {
@@ -247,6 +245,34 @@ object AppPermissionRegistry {
         }
     )
 
+    private val legacyReadExternalStorage = RuntimePermission(
+        permission = VfsPermissions.MANAGE_EXTERNAL_STORAGE,
+        manifestPermission = Manifest.permission.READ_EXTERNAL_STORAGE,
+        requestCode = 109
+    )
+
+    val MANAGE_EXTERNAL_STORAGE: AppPermission = object : AppPermission {
+        override val permission = VfsPermissions.MANAGE_EXTERNAL_STORAGE
+
+        override fun isGranted(context: Context): Boolean =
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                Environment.isExternalStorageManager()
+            } else {
+                legacyReadExternalStorage.isGranted(context)
+            }
+
+        override fun request(activity: ComponentActivity) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                val intent = Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION).apply {
+                    data = "package:${activity.packageName}".toUri()
+                }
+                activity.startActivity(intent)
+            } else {
+                legacyReadExternalStorage.request(activity)
+            }
+        }
+    }
+
     val all: List<AppPermission> = listOf(
         WRITE_SETTINGS,
         IGNORE_BATTERY_OPTIMIZATIONS,
@@ -260,7 +286,8 @@ object AppPermissionRegistry {
         READ_PHONE_STATE,
         CAMERA,
         ACTIVITY_RECOGNITION,
-        ACCESS_NOTIFICATION_POLICY
+        ACCESS_NOTIFICATION_POLICY,
+        MANAGE_EXTERNAL_STORAGE
     )
 
     private val byId: Map<String, AppPermission> = all.associateBy { it.permission.id }

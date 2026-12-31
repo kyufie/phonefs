@@ -61,4 +61,12 @@ object VfsPermissions {
         id = "access_notification_policy",
         description = "Change ringer mode and Do Not Disturb policy"
     )
+    val SYSTEM_ALERT_WINDOW = VfsPermission(
+        id = "system_alert_window",
+        description = "Appear on top of other apps and launch activities from the background"
+    )
+    val MANAGE_EXTERNAL_STORAGE = VfsPermission(
+        id = "manage_external_storage",
+        description = "Read and share local files with other apps"
+    )
 }
