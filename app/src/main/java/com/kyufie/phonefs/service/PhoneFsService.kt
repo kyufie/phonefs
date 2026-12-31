@@ -36,6 +36,7 @@ import com.kyufie.phonefs.providers.ButtonHub
 import com.kyufie.phonefs.providers.ButtonProvider
 import com.kyufie.phonefs.providers.CameraProvider
 import com.kyufie.phonefs.providers.CellularProvider
+import com.kyufie.phonefs.providers.ClipboardProvider
 import com.kyufie.phonefs.providers.ConnectivityProvider
 import com.kyufie.phonefs.providers.LocationProvider
 import com.kyufie.phonefs.providers.MediaProvider
@@ -138,6 +139,7 @@ class PhoneFsService : Service() {
                 MediaProvider(applicationContext),
                 TileProvider(subtitleSupported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q),
                 VibratorProvider(applicationContext),
+                ClipboardProvider(applicationContext),
                 ButtonProvider(
                     cameraSupported = KeyCharacterMap.deviceHasKey(KeyEvent.KEYCODE_CAMERA)
                 )
