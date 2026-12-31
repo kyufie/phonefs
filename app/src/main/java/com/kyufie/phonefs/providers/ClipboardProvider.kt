@@ -57,7 +57,7 @@ class ClipboardProvider(
 
     private fun textNode(): WritableFileNode<String> = object : WritableFileNode<String> {
         override val doc: String =
-            "Plain text to copy to the clipboard. Read/watch omitted due to Android 10+ background clipboard restrictions"
+            "Plain text to copy to the clipboard"
 
         override val writeFormat: ArgType = ArgType.Text()
 

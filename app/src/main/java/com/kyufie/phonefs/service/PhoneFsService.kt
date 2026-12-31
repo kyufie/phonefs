@@ -30,6 +30,7 @@ import com.kyufie.phonefs.MainActivity
 import com.kyufie.phonefs.R
 import com.kyufie.phonefs.commands.CommandRunner
 import com.kyufie.phonefs.permissions.AppPermissionRegistry
+import com.kyufie.phonefs.providers.AudioProvider
 import com.kyufie.phonefs.providers.BatteryProvider
 import com.kyufie.phonefs.providers.BluetoothProvider
 import com.kyufie.phonefs.providers.ButtonHub
@@ -125,6 +126,7 @@ class PhoneFsService : Service() {
         vfs?.let { return it }
         return VirtualFileSystem(
             drivers = listOf(
+                AudioProvider(applicationContext),
                 BatteryProvider(applicationContext),
                 SensorDriver(applicationContext),
                 SystemProvider(applicationContext),

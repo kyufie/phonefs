@@ -57,4 +57,8 @@ object VfsPermissions {
         id = "activity_recognition",
         description = "Detect physical movements"
     )
+    val ACCESS_NOTIFICATION_POLICY = VfsPermission(
+        id = "access_notification_policy",
+        description = "Change ringer mode and Do Not Disturb policy"
+    )
 }

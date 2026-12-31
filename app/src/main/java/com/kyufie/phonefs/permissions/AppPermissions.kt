@@ -2,6 +2,7 @@ package com.kyufie.phonefs.permissions
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.app.NotificationManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -235,6 +236,17 @@ object AppPermissionRegistry {
         minSdk = Build.VERSION_CODES.Q
     )
 
+    val ACCESS_NOTIFICATION_POLICY: AppPermission = SettingsIntentPermission(
+        permission = VfsPermissions.ACCESS_NOTIFICATION_POLICY,
+        checker = { context ->
+            val nm = context.getSystemService(NotificationManager::class.java)
+            nm?.isNotificationPolicyAccessGranted == true
+        },
+        intentFactory = {
+            Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS)
+        }
+    )
+
     val all: List<AppPermission> = listOf(
         WRITE_SETTINGS,
         IGNORE_BATTERY_OPTIMIZATIONS,
@@ -247,7 +259,8 @@ object AppPermissionRegistry {
         BLUETOOTH_SCAN,
         READ_PHONE_STATE,
         CAMERA,
-        ACTIVITY_RECOGNITION
+        ACTIVITY_RECOGNITION,
+        ACCESS_NOTIFICATION_POLICY
     )
 
     private val byId: Map<String, AppPermission> = all.associateBy { it.permission.id }
