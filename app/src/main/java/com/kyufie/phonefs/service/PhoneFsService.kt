@@ -37,6 +37,7 @@ import com.kyufie.phonefs.providers.ButtonProvider
 import com.kyufie.phonefs.providers.CameraProvider
 import com.kyufie.phonefs.providers.CellularProvider
 import com.kyufie.phonefs.providers.ConnectivityProvider
+import com.kyufie.phonefs.providers.LocationProvider
 import com.kyufie.phonefs.providers.MediaProvider
 import com.kyufie.phonefs.providers.NotificationProvider
 import com.kyufie.phonefs.providers.ScreenProvider
@@ -131,6 +132,7 @@ class PhoneFsService : Service() {
                 WifiProvider(applicationContext),
                 BluetoothProvider(applicationContext),
                 CellularProvider(applicationContext),
+                LocationProvider(applicationContext),
                 NotificationProvider(applicationContext),
                 CameraProvider(applicationContext),
                 MediaProvider(applicationContext),

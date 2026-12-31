@@ -36,6 +36,8 @@ enum class VfsUnit(val symbol: String) {
     MHZ("MHz"),
     LUX("lux"),
     CENTIMETERS("cm"),
+    METERS("m"),
+    METERS_PER_SECOND("m/s"),
     METERS_PER_SECOND_SQ("m/s^2"),
     RADIANS_PER_SECOND("rad/s"),
     MICROTESLA("uT"),

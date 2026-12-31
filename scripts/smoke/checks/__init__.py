@@ -10,6 +10,7 @@ from smoke.checks import (
     cellular,
     commands,
     connectivity,
+    location,
     media,
     camera,
     notification,
@@ -39,4 +40,5 @@ ALL_SUITES: list[ProviderSuite] = [
     wifi.SUITE,
     bluetooth.SUITE,
     cellular.SUITE,
+    location.SUITE,
 ]

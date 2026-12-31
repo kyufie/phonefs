@@ -9,6 +9,7 @@ from smoke.core import ProviderSuite, SmokeContext
 EXPECTED_ROOT_DIRS = {
     "battery/",
     "camera/",
+    "location/",
     "net/",
     "notification/",
     "screen/",

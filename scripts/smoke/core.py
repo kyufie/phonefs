@@ -274,6 +274,7 @@ class SmokeContext:
         strict_hardware: bool = False,
         adb_triggers: bool = False,
         verbose: bool = False,
+        quiet: bool = False,
         scoped_ssh: SshClient | None = None,
     ) -> None:
         self.ssh = ssh
@@ -283,6 +284,7 @@ class SmokeContext:
         self.strict_hardware = strict_hardware
         self.adb_triggers = adb_triggers
         self.verbose = verbose
+        self.quiet = quiet
         self.records: list[CheckRecord] = []
         self._cleanup_stack: list[Callable[[], None]] = []
 
@@ -344,12 +346,14 @@ class SmokeContext:
         return record
 
     def _print_record(self, record: CheckRecord) -> None:
+        if self.quiet and record.status != Status.FAIL:
+            return
         suffix = f" — {record.detail}" if (record.detail and (record.status != Status.PASS or self.verbose)) else ""
         print(f"[{record.status.value:4s}] {record.suite}: {record.name} ({record.duration_ms:.0f} ms){suffix}")
 
     def exec(self, command: str, timeout: float = 15.0) -> CommandOutput:
         out = self.ssh.exec(command, timeout=timeout)
-        if self.verbose:
+        if self.verbose and not self.quiet:
             print(f"       $ {command} -> exit={out.exit_code}")
         return out
 
@@ -568,10 +572,12 @@ class ProviderSuite:
     run: Callable[[SmokeContext], None]
 
 
-def print_summary(records: Sequence[CheckRecord], total_seconds: float) -> int:
+def print_summary(records: Sequence[CheckRecord], total_seconds: float, *, quiet: bool = False) -> int:
     passed = sum(1 for r in records if r.status == Status.PASS)
     failed = sum(1 for r in records if r.status == Status.FAIL)
     skipped = sum(1 for r in records if r.status == Status.SKIP)
+    if quiet and failed == 0:
+        return 0
     print("\n=== Smoke Test Summary ===")
     print(f"Total: {len(records)}  PASS: {passed}  FAIL: {failed}  SKIP: {skipped}  Time: {total_seconds:.2f}s")
     if failed:

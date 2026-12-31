@@ -66,6 +66,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     )
     parser.add_argument("--list-suites", action="store_true", help="List available suites and exit")
     parser.add_argument("-v", "--verbose", action="store_true", help="Print executed SSH commands")
+    parser.add_argument("-q", "--quiet", action="store_true", help="Only print errors and failures")
     return parser.parse_args(argv)
 
 
@@ -125,6 +126,7 @@ def main(argv: list[str] | None = None) -> int:
             strict_hardware=args.strict_hardware,
             adb_triggers=args.adb_triggers,
             verbose=args.verbose,
+            quiet=args.quiet,
         )
 
         for suite in selected:
@@ -133,7 +135,7 @@ def main(argv: list[str] | None = None) -> int:
         if scoped_ssh is not None:
             scoped_ssh.close()
 
-        return print_summary(ctx.records, time.monotonic() - start)
+        return print_summary(ctx.records, time.monotonic() - start, quiet=args.quiet)
 
 
 if __name__ == "__main__":
