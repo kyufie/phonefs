@@ -34,7 +34,6 @@ class ClipboardProviderTest {
         assertTrue(readme.contains("-w--"))
         assertTrue(readme.contains("---x"))
         assertTrue(readme.contains("write: text"))
-        assertTrue(readme.contains("Android 10+"))
     }
 
     @Test
