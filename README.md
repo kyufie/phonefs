@@ -200,9 +200,9 @@ phonefs has an always-open communication channel, so in a local context it's a l
 
 ## Additional Permissions
 
-Some Android skins add their own permission on top of **Display over other apps**. If it's denied, the system may block certain functionalities (e.g. biometric dialog, app launch) while the app isn't visible.
+Some Android skins add their own permission on top of **Display over other apps**. If it's denied, the system may block certain functionalities (such as biometric dialog and app launch) while the app isn't visible.
 
-For example, on Xiaomi HyperOS, non-standard **Open new windows while running in the background** permission exists in the app permission settings. Other ROMs may use different name so please check yours if you encountered a problem.
+For example, Xiaomi HyperOS has the non-standard **Open new windows while running in the background** permission in the app permission settings. Other ROMs may use different name so please check yours if you encountered a problem.
 
 ## About Exposing Your Server
 
