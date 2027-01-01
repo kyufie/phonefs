@@ -13,7 +13,6 @@ def run(ctx: SmokeContext) -> None:
             "send_broadcast",
             "start_service",
             "resolve",
-            "launch_app",
             "open_uri",
             "README",
         ):
@@ -76,23 +75,6 @@ def run(ctx: SmokeContext) -> None:
         ctx.assert_eq(out, "ok", "/intent/send_broadcast")
 
     ctx.check("intent", "send_broadcast", check_broadcast)
-
-    def check_launch_app() -> None:
-        ctx.require_writable("/intent launch_app")
-        adb = ctx.require_adb_triggers("intent launch_app")
-        adb.shell(["input", "keyevent", "KEYCODE_WAKEUP"])
-        adb.shell(["wm", "dismiss-keyguard"])
-        ctx.defer(lambda: adb.shell(["am", "force-stop", "com.android.settings"]))
-        ctx.defer(lambda: adb.shell(["input", "keyevent", "KEYCODE_HOME"]))
-
-        out = ctx.action_node("/intent/launch_app", "package=com.android.settings")
-        ctx.assert_eq(out, "ok", "/intent/launch_app")
-
-        top = adb.shell(["dumpsys", "activity", "activities"])
-        if top.exit_code == 0 and "ResumedActivity" in top.stdout:
-            ctx.assert_in("com.android.settings", top.stdout, "dumpsys activity activities after launch_app")
-
-    ctx.check("intent", "launch_app and adb verification", check_launch_app)
 
 
 SUITE = ProviderSuite(

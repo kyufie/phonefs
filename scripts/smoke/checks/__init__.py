@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from smoke.core import ProviderSuite
 from smoke.checks import (
+    app,
     audio,
     battery,
     biometric,
@@ -41,6 +42,7 @@ ALL_SUITES: list[ProviderSuite] = [
     clipboard.SUITE,
     biometric.SUITE,
     intent.SUITE,
+    app.SUITE,
     button.SUITE,
     media.SUITE,
     sensor.SUITE,

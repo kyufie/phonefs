@@ -19,7 +19,6 @@ class IntentProviderTest {
         var lastBroadcastSpec: IntentSpec? = null
         var lastServiceCall: Pair<IntentSpec, Boolean>? = null
         var lastResolveSpec: IntentSpec? = null
-        var lastLaunchedPackage: String? = null
         var lastOpenUriCall: OpenUriCall? = null
         var resolvedComponent: String? = "com.example.app/.MainActivity"
 
@@ -45,10 +44,6 @@ class IntentProviderTest {
         override fun resolveActivity(spec: IntentSpec): String? {
             lastResolveSpec = spec
             return resolvedComponent
-        }
-
-        override fun launchApp(packageName: String) {
-            lastLaunchedPackage = packageName
         }
 
         override fun openUri(uri: String, type: String?, packageName: String?, writable: Boolean) {
@@ -79,7 +74,6 @@ class IntentProviderTest {
                 "send_broadcast",
                 "start_service",
                 "resolve",
-                "launch_app",
                 "open_uri",
                 "README"
             ),
@@ -100,9 +94,6 @@ class IntentProviderTest {
                 "/intent/start_activity",
                 rawArgs = listOf("action=android.intent.action.VIEW", "data=https://example.com")
             )
-        }
-        assertThrows(VfsException.PermissionDeniedException::class.java) {
-            vfs.action("/intent/launch_app", rawArgs = listOf("package=com.example.app"))
         }
         assertThrows(VfsException.PermissionDeniedException::class.java) {
             vfs.action("/intent/open_uri", rawArgs = listOf("uri=https://example.com"))
@@ -190,15 +181,9 @@ class IntentProviderTest {
     }
 
     @Test
-    fun `launch_app and open_uri forward arguments`() {
+    fun `open_uri forwards arguments`() {
         val source = FakeIntentSource()
         val vfs = createVfs(source)
-
-        assertEquals(
-            ActionOutput.Ok,
-            vfs.action("/intent/launch_app", rawArgs = listOf("package=com.example.app"))
-        )
-        assertEquals("com.example.app", source.lastLaunchedPackage)
 
         assertEquals(
             ActionOutput.Ok,

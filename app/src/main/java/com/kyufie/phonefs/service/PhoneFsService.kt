@@ -30,6 +30,8 @@ import com.kyufie.phonefs.MainActivity
 import com.kyufie.phonefs.R
 import com.kyufie.phonefs.commands.CommandRunner
 import com.kyufie.phonefs.permissions.AppPermissionRegistry
+import com.kyufie.phonefs.providers.AndroidAppSource
+import com.kyufie.phonefs.providers.AppProvider
 import com.kyufie.phonefs.providers.AudioProvider
 import com.kyufie.phonefs.providers.BatteryProvider
 import com.kyufie.phonefs.providers.BiometricProvider
@@ -148,7 +150,8 @@ class PhoneFsService : Service() {
                 ButtonProvider(
                     cameraSupported = KeyCharacterMap.deviceHasKey(KeyEvent.KEYCODE_CAMERA)
                 ),
-                IntentProvider(applicationContext)
+                IntentProvider(applicationContext),
+                AppProvider(AndroidAppSource(applicationContext))
             ),
             permissionChecker = AppPermissionRegistry.checker(applicationContext)
         ).also { vfs = it }

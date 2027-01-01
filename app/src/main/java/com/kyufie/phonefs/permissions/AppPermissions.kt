@@ -2,6 +2,7 @@ package com.kyufie.phonefs.permissions
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.app.AppOpsManager
 import android.app.NotificationManager
 import android.content.ComponentName
 import android.content.Context
@@ -10,6 +11,7 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Environment
 import android.os.PowerManager
+import android.os.Process
 import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.core.app.ActivityCompat
@@ -273,6 +275,33 @@ object AppPermissionRegistry {
         }
     }
 
+    val USAGE_ACCESS: AppPermission = SettingsIntentPermission(
+        permission = VfsPermissions.USAGE_ACCESS,
+        checker = { context -> hasUsageAccess(context) },
+        intentFactory = { Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS) }
+    )
+
+    private fun hasUsageAccess(context: Context): Boolean {
+        val appOps = context.getSystemService(AppOpsManager::class.java) ?: return false
+        val mode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            appOps.unsafeCheckOpNoThrow(
+                AppOpsManager.OPSTR_GET_USAGE_STATS, Process.myUid(), context.packageName
+            )
+        } else {
+            @Suppress("DEPRECATION")
+            appOps.checkOpNoThrow(
+                AppOpsManager.OPSTR_GET_USAGE_STATS, Process.myUid(), context.packageName
+            )
+        }
+        // MODE_DEFAULT defers to the manifest permission, which can be granted over adb.
+        return if (mode == AppOpsManager.MODE_DEFAULT) {
+            ContextCompat.checkSelfPermission(context, Manifest.permission.PACKAGE_USAGE_STATS) ==
+                PackageManager.PERMISSION_GRANTED
+        } else {
+            mode == AppOpsManager.MODE_ALLOWED
+        }
+    }
+
     val all: List<AppPermission> = listOf(
         WRITE_SETTINGS,
         IGNORE_BATTERY_OPTIMIZATIONS,
@@ -287,7 +316,8 @@ object AppPermissionRegistry {
         CAMERA,
         ACTIVITY_RECOGNITION,
         ACCESS_NOTIFICATION_POLICY,
-        MANAGE_EXTERNAL_STORAGE
+        MANAGE_EXTERNAL_STORAGE,
+        USAGE_ACCESS
     )
 
     private val byId: Map<String, AppPermission> = all.associateBy { it.permission.id }

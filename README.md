@@ -61,6 +61,7 @@ You can read, write, or watch for changes on each file (depending on the file). 
 ## What You Can Do
 
 - Check your battery
+- Launch apps and see which one is in the foreground
 - Read hardware sensors
 - Monitor your connections
 - See what's playing and control playback

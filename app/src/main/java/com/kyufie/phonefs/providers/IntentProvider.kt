@@ -78,7 +78,6 @@ interface IntentSource {
     fun sendBroadcast(spec: IntentSpec)
     fun startService(spec: IntentSpec, foreground: Boolean)
     fun resolveActivity(spec: IntentSpec): String?
-    fun launchApp(packageName: String)
     fun openUri(uri: String, type: String?, packageName: String?, writable: Boolean)
 }
 
@@ -137,21 +136,6 @@ class AndroidIntentSource(
         val resolved = context.packageManager.resolveActivity(intent, 0) ?: return null
         val info = resolved.activityInfo ?: return null
         return "${info.packageName}/${info.name}"
-    }
-
-    override fun launchApp(packageName: String) {
-        val intent = context.packageManager.getLaunchIntentForPackage(packageName)
-            ?: throw ProviderException.InvalidValueException(
-                "No launchable activity found for package: $packageName"
-            )
-        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        try {
-            context.startActivity(intent)
-        } catch (e: ActivityNotFoundException) {
-            throw ProviderException.FailureException("Unable to launch package $packageName", e)
-        } catch (e: SecurityException) {
-            throw ProviderException.FailureException("Permission denied launching $packageName: ${e.message}", e)
-        }
     }
 
     override fun openUri(uri: String, type: String?, packageName: String?, writable: Boolean) {
@@ -288,7 +272,6 @@ class IntentProvider(
         registry.registerFile("/intent/send_broadcast", SendBroadcastNode())
         registry.registerFile("/intent/start_service", StartServiceNode())
         registry.registerFile("/intent/resolve", ResolveNode())
-        registry.registerFile("/intent/launch_app", LaunchAppNode())
         registry.registerFile("/intent/open_uri", OpenUriNode())
     }
 
@@ -342,22 +325,6 @@ class IntentProvider(
         override fun action(args: ActionArgs): ActionOutput {
             val resolved = source.resolveActivity(parseIntentSpec(args, includeFlagsAndExtras = false))
             return ActionOutput.Text(if (resolved != null) "$resolved\n" else "none\n")
-        }
-    }
-
-    private inner class LaunchAppNode : ActionFileNode {
-        override val doc = "Launch an installed app's main activity by package name"
-        override val outputFormat = OutputFormats.Ok
-        override val actionArgs = listOf(
-            ActionArg("package", ArgType.Text(), required = true, doc = "Target application package name")
-        )
-
-        override fun requiredPermissions(op: VfsOperation): Set<VfsPermission> =
-            setOf(VfsPermissions.SYSTEM_ALERT_WINDOW)
-
-        override fun action(args: ActionArgs): ActionOutput {
-            source.launchApp(args.string("package").trim())
-            return ActionOutput.Ok
         }
     }
 
