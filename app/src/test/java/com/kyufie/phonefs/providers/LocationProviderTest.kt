@@ -298,6 +298,18 @@ class LocationProviderTest {
     }
 
     @Test
+    fun `passive locate is marked unsupported even when passive provider is present`() {
+        val source = FakeLocationSource()
+        val vfs = VirtualFileSystem(listOf(LocationProvider(source)))
+
+        val passiveEntries = vfs.list("/location/passive").associateBy { it.name }
+        assertFalse(passiveEntries.getValue("locate").supported)
+        assertThrows(VfsException.UnsupportedNodeException::class.java) {
+            vfs.action("/location/passive/locate")
+        }
+    }
+
+    @Test
     fun `readme documents permissions, units, actions, and atomicity notes`() {
         val source = FakeLocationSource()
         val vfs = VirtualFileSystem(listOf(LocationProvider(source)))

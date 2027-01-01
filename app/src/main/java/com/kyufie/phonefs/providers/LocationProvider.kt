@@ -8,7 +8,6 @@ import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.location.Location
 import android.location.LocationManager
-import android.os.CancellationSignal
 import android.os.Handler
 import android.os.HandlerThread
 import androidx.core.content.ContextCompat
@@ -248,17 +247,31 @@ class AndroidLocationSource(context: Context) : LocationSource {
             )
         }
 
-        val cancellationSignal = CancellationSignal()
         val future = CompletableFuture<Location?>()
-        try {
-            LocationManagerCompat.getCurrentLocation(
-                lm,
-                rawProvider,
-                cancellationSignal,
-                locationExecutor
-            ) { location ->
+        val listener = object : LocationListenerCompat {
+            override fun onLocationChanged(location: Location) {
                 future.complete(location)
             }
+
+            override fun onProviderDisabled(disabledProvider: String) {
+                future.completeExceptionally(
+                    IllegalStateException("Location provider '$provider' was disabled")
+                )
+            }
+        }
+        val request = LocationRequestCompat.Builder(0L)
+            .setMinUpdateDistanceMeters(0f)
+            .setQuality(LocationRequestCompat.QUALITY_HIGH_ACCURACY)
+            .setMaxUpdates(1)
+            .build()
+        try {
+            LocationManagerCompat.requestLocationUpdates(
+                lm,
+                rawProvider,
+                request,
+                locationExecutor,
+                listener
+            )
         } catch (e: SecurityException) {
             throw ProviderException.FailureException("Location permission denied for '$provider'", e)
         } catch (e: IllegalArgumentException) {
@@ -268,22 +281,25 @@ class AndroidLocationSource(context: Context) : LocationSource {
         val location = try {
             future.get(timeoutMs.toLong(), TimeUnit.MILLISECONDS)
         } catch (e: TimeoutException) {
-            cancellationSignal.cancel()
             throw ProviderException.FailureException(
                 "Timed out after ${timeoutMs}ms waiting for location fix from '$provider'",
                 e
             )
         } catch (e: InterruptedException) {
-            cancellationSignal.cancel()
             Thread.currentThread().interrupt()
             throw e
         } catch (e: ExecutionException) {
-            cancellationSignal.cancel()
             val cause = e.cause ?: e
             throw ProviderException.FailureException(
                 cause.message ?: "Failed to acquire location fix from '$provider'",
                 cause
             )
+        } finally {
+            try {
+                LocationManagerCompat.removeUpdates(lm, listener)
+            } catch (_: SecurityException) {
+                // Best-effort cleanup if permission was revoked.
+            }
         }
 
         if (location == null) {
@@ -528,7 +544,7 @@ class LocationProvider(
         override val outputFormat = FIX_ROW_FORMAT
         override val actionArgs = LOCATE_ARGS
 
-        override fun isSupported(): Boolean = provider != null
+        override fun isSupported(): Boolean = provider != null && provider != "passive"
 
         override fun requiredPermissions(op: VfsOperation): Set<VfsPermission> = LOCATION_PERMS
 
