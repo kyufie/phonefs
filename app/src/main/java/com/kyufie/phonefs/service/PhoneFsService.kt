@@ -51,6 +51,7 @@ import com.kyufie.phonefs.providers.SensorDriver
 import com.kyufie.phonefs.providers.SystemProvider
 import com.kyufie.phonefs.providers.TileHub
 import com.kyufie.phonefs.providers.TileProvider
+import com.kyufie.phonefs.providers.ToastProvider
 import com.kyufie.phonefs.providers.TtsProvider
 import com.kyufie.phonefs.providers.VibratorProvider
 import com.kyufie.phonefs.providers.WifiProvider
@@ -153,7 +154,8 @@ class PhoneFsService : Service() {
                 ),
                 IntentProvider(applicationContext),
                 AppProvider(AndroidAppSource(applicationContext)),
-                TtsProvider(applicationContext)
+                TtsProvider(applicationContext),
+                ToastProvider(applicationContext)
             ),
             permissionChecker = AppPermissionRegistry.checker(applicationContext)
         ).also { vfs = it }
