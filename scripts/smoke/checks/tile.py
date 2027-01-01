@@ -44,6 +44,12 @@ def _check_write_and_watch(ctx: SmokeContext) -> None:
         ctx.assert_watch_triggered(path, lambda: ctx.write_node(path, after), after)
         ctx.assert_eq(ctx.read_node(path), after, path)
 
+    adb = ctx.optional_adb()
+    if adb is not None:
+        dump = adb.shell(["dumpsys", "statusbar"])
+        if dump.exit_code == 0 and "PhoneFsTileService1" in dump.stdout:
+            ctx.assert_in("Smoke tile", dump.stdout, "adb dumpsys statusbar tile label")
+
 
 def _check_subtitle(ctx: SmokeContext) -> None:
     ctx.require_writable("/tile subtitle")

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import re
+
 from smoke.core import ProviderSuite, SmokeContext
 
 VALID_RINGER_MODES = {"normal", "vibrate", "silent"}
@@ -79,6 +81,15 @@ def _check_write_and_watch(ctx: SmokeContext) -> None:
         lambda: ctx.write_node("/audio/ringer_mode", target_ringer),
         target_ringer,
     )
+
+    adb = ctx.optional_adb()
+    if adb is not None:
+        vol_out = adb.shell(["cmd", "media_session", "volume", "--get", "--stream", "3"])
+        if vol_out.exit_code == 0 and "volume is" in vol_out.stdout:
+            ctx.assert_true(
+                re.search(rf"\bvolume is {re.escape(target_vol)}\b", vol_out.stdout) is not None,
+                f"adb media_session music volume expected {target_vol}, got {vol_out.stdout.strip()!r}",
+            )
 
 
 def _check_invalid_writes(ctx: SmokeContext) -> None:

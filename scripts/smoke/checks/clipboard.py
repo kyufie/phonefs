@@ -22,7 +22,19 @@ def run(ctx: SmokeContext) -> None:
             return
         ctx.defer(lambda: ctx.action_node("/clipboard/clear"))
         ctx.write_node("/clipboard/text", "phonefs smoke test")
+        adb = ctx.optional_adb()
+        if adb is not None:
+            dump = adb.shell(["dumpsys", "clipboard"])
+            if dump.exit_code == 0 and ("Primary clip" in dump.stdout or "ClipData" in dump.stdout):
+                ctx.assert_in("phonefs smoke test", dump.stdout, "adb dumpsys clipboard after write")
         ctx.assert_eq(ctx.action_node("/clipboard/clear"), "ok", "/clipboard/clear")
+        if adb is not None:
+            dump_after = adb.shell(["dumpsys", "clipboard"])
+            if dump_after.exit_code == 0 and ("Primary clip" in dump_after.stdout or "ClipData" in dump_after.stdout):
+                ctx.assert_true(
+                    "phonefs smoke test" not in dump_after.stdout,
+                    "adb dumpsys clipboard should not retain cleared text",
+                )
         ctx.assert_write_rejected("/clipboard/text", "   ")
 
     ctx.check("clipboard", "write text and clear", exercise_write_and_clear)

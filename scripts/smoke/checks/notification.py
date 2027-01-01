@@ -63,6 +63,12 @@ def _check_post_watch_dismiss(ctx: SmokeContext) -> None:
         ctx.assert_eq(plain_row[4], "PhoneFS", "plain notification default title")
         ctx.assert_eq(plain_row[5], "Smoke test plain notification", "plain notification text")
 
+        adb = ctx.optional_adb()
+        if adb is not None:
+            dump = adb.shell(["dumpsys", "notification", "--noredact"])
+            if dump.exit_code == 0 and "com.kyufie.phonefs" in dump.stdout:
+                ctx.assert_in("Smoke test plain notification", dump.stdout, "adb dumpsys notification after post")
+
         kv_id = ctx.action_node("/notification/post", "text=Line1\nLine2", "title=SmokeKV", "priority=high")
         ctx.assert_true(bool(kv_id), "/notification/post returned empty id")
         posted_ids.append(kv_id)
@@ -83,6 +89,13 @@ def _check_post_watch_dismiss(ctx: SmokeContext) -> None:
         ctx.assert_eq(ctx.action_node("/notification/dismiss", plain_id), "ok", "dismiss plain")
         _wait_for_id_in_list(ctx, plain_id, present=False)
         posted_ids.remove(plain_id)
+        if adb is not None:
+            dump_after = adb.shell(["dumpsys", "notification", "--noredact"])
+            if dump_after.exit_code == 0:
+                ctx.assert_true(
+                    "Smoke test plain notification" not in dump_after.stdout,
+                    "adb dumpsys notification should not retain dismissed notification",
+                )
 
         ctx.assert_eq(ctx.action_node("/notification/dismiss", kv_id), "ok", "dismiss kv")
         _wait_for_id_in_list(ctx, kv_id, present=False)

@@ -37,8 +37,39 @@ def _check_bluetooth_nodes(ctx: SmokeContext) -> None:
     ctx.assert_watch_unsupported("/net/bluetooth/bonded")
 
 
+def _check_adb_bluetooth_trigger(ctx: SmokeContext) -> None:
+    ctx.require_writable("/net/bluetooth adb trigger")
+    adb = ctx.require_adb_triggers("bluetooth state watch trigger")
+    if ctx.read_node("/net/bluetooth/present") != "true":
+        ctx.skip("/net/bluetooth not present on device")
+
+    orig_enabled = ctx.read_node("/net/bluetooth/enabled")
+    orig_cmd = "enable" if orig_enabled == "true" else "disable"
+    target_enabled = "false" if orig_enabled == "true" else "true"
+    target_cmd = "disable" if orig_enabled == "true" else "enable"
+
+    probe = adb.shell(["cmd", "bluetooth_manager", orig_cmd])
+    if probe.exit_code != 0:
+        ctx.skip(f"adb cmd bluetooth_manager unavailable: {probe.stderr.strip() or probe.stdout.strip()}")
+
+    ctx.defer(lambda: adb.shell(["cmd", "bluetooth_manager", orig_cmd]))
+
+    def trigger() -> None:
+        res = adb.shell(["cmd", "bluetooth_manager", target_cmd])
+        ctx.assert_eq(res.exit_code, 0, "adb cmd bluetooth_manager")
+
+    expected_states = {"off", "turning_off"} if target_enabled == "false" else {"on", "turning_on"}
+    ctx.assert_watch_triggered(
+        "/net/bluetooth/state",
+        trigger,
+        lambda val: val in expected_states,
+        timeout=8.0,
+    )
+
+
 def run(ctx: SmokeContext) -> None:
     ctx.check("bluetooth", "bluetooth nodes and watch", lambda: _check_bluetooth_nodes(ctx))
+    ctx.check("bluetooth", "adb bluetooth state watch trigger", lambda: _check_adb_bluetooth_trigger(ctx))
 
 
 SUITE = ProviderSuite(

@@ -48,6 +48,32 @@ def _check_sensor_instance(ctx: SmokeContext, sensor_type: str, instance: str, p
         ctx.assert_watch_bounded(f"{base}/value", duration=0.5)
 
 
+def _check_adb_sensor_trigger(ctx: SmokeContext, discovered: list[tuple[str, bool, list[str]]]) -> None:
+    adb = ctx.require_adb_triggers("sensor watch trigger")
+    present_types = {st for st, present, _ in discovered if present}
+    if "light" not in present_types:
+        ctx.skip("light sensor not present on device")
+
+    probe = adb.emu(["sensor", "get", "light"])
+    if probe.exit_code != 0:
+        ctx.skip(f"adb emu sensor unavailable: {probe.stderr.strip() or probe.stdout.strip()}")
+
+    orig_val = ctx.read_node("/sensor/light/default/value").split()[0]
+    target_val = "123.0" if abs(float(orig_val) - 123.0) > 5.0 else "234.0"
+    ctx.defer(lambda: adb.emu(["sensor", "set", "light", orig_val]))
+
+    def trigger() -> None:
+        res = adb.emu(["sensor", "set", "light", target_val])
+        ctx.assert_eq(res.exit_code, 0, "adb emu sensor set light")
+
+    ctx.assert_watch_triggered(
+        "/sensor/light/default/value",
+        trigger,
+        lambda v: abs(float(v.split()[0]) - float(target_val)) < 1.0,
+        timeout=5.0,
+    )
+
+
 def run(ctx: SmokeContext) -> None:
     discovered: list[tuple[str, bool, list[str]]] = []
 
@@ -72,6 +98,7 @@ def run(ctx: SmokeContext) -> None:
                 f"{sensor_type}/{instance}",
                 lambda st=sensor_type, inst=instance, p=present: _check_sensor_instance(ctx, st, inst, p),
             )
+    ctx.check("sensor", "adb emulator sensor watch trigger", lambda: _check_adb_sensor_trigger(ctx, discovered))
 
 
 SUITE = ProviderSuite(

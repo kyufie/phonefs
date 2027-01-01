@@ -252,6 +252,23 @@ class AdbClient:
     ) -> CommandOutput:
         return self.run(["shell", *args], timeout=timeout, input=input)
 
+    def emu(self, args: Sequence[str], timeout: float = 10.0) -> CommandOutput:
+        return self.run(["emu", *args], timeout=timeout)
+
+    def getprop(self, key: str) -> str | None:
+        out = self.shell(["getprop", key])
+        if out.exit_code != 0:
+            return None
+        val = out.stdout.strip()
+        return val if val else None
+
+    def settings_get(self, namespace: str, key: str) -> str | None:
+        out = self.shell(["settings", "get", namespace, key])
+        if out.exit_code != 0:
+            return None
+        val = out.stdout.strip()
+        return None if not val or val == "null" else val
+
     def setup_forward(self, local_port: int, remote_port: int | None = None) -> None:
         target_port = remote_port if remote_port is not None else local_port
         out = self.run(["forward", f"tcp:{local_port}", f"tcp:{target_port}"])
@@ -307,6 +324,9 @@ class SmokeContext:
             self.skip(f"{feature} requires --adb-triggers")
         if self.adb is None:
             self.skip(f"{feature} requires adb client")
+        return self.adb
+
+    def optional_adb(self) -> AdbClient | None:
         return self.adb
 
     def check(self, suite: str, name: str, fn: Callable[[], None]) -> CheckRecord:

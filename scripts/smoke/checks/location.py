@@ -70,6 +70,52 @@ def _check_watch_and_locate(ctx: SmokeContext, location_present: bool, default_e
         ctx.fail(f"action /location/default/locate failed unexpectedly: {err}")
 
 
+def _check_adb_location_triggers(ctx: SmokeContext, location_present: bool, gps_present: bool) -> None:
+    ctx.require_writable("/location adb trigger")
+    adb = ctx.require_adb_triggers("location watch/fix trigger")
+    if not location_present:
+        ctx.skip("Device/emulator does not support location")
+
+    orig_enabled = ctx.read_node("/location/enabled")
+    target_enabled = "false" if orig_enabled == "true" else "true"
+    probe = adb.shell(["cmd", "location", "set-location-enabled", orig_enabled])
+    if probe.exit_code == 0:
+        ctx.defer(lambda: adb.shell(["cmd", "location", "set-location-enabled", orig_enabled]))
+        ctx.assert_watch_triggered(
+            "/location/enabled",
+            lambda: adb.shell(["cmd", "location", "set-location-enabled", target_enabled]),
+            target_enabled,
+            timeout=5.0,
+        )
+        if orig_enabled == "true":
+            adb.shell(["cmd", "location", "set-location-enabled", "true"])
+
+    if not gps_present or ctx.read_node("/location/enabled") != "true":
+        return
+
+    probe_emu = adb.emu(["geo", "fix", "-122.0840", "37.4220"])
+    if probe_emu.exit_code != 0:
+        ctx.skip(f"adb emu geo fix unavailable: {probe_emu.stderr.strip() or probe_emu.stdout.strip()}")
+
+    def _matches_fix(row: str) -> bool:
+        parts = row.split("\t")
+        if len(parts) != 9:
+            return False
+        try:
+            lat = float(parts[0])
+            lon = float(parts[1])
+        except ValueError:
+            return False
+        return abs(lat - 37.4220) < 0.01 and abs(lon - (-122.0840)) < 0.01
+
+    ctx.assert_watch_triggered(
+        "/location/gps/fix",
+        lambda: adb.emu(["geo", "fix", "-122.0840", "37.4220"]),
+        _matches_fix,
+        timeout=8.0,
+    )
+
+
 def run(ctx: SmokeContext) -> None:
     location_present = False
     provider_present: dict[str, bool] = {}
@@ -116,6 +162,11 @@ def run(ctx: SmokeContext) -> None:
         "location",
         "watch and locate on /location/default",
         lambda: _check_watch_and_locate(ctx, location_present, default_enabled),
+    )
+    ctx.check(
+        "location",
+        "adb location enabled and geo fix triggers",
+        lambda: _check_adb_location_triggers(ctx, location_present, provider_present.get("gps", False)),
     )
 
 

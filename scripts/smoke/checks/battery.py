@@ -60,11 +60,35 @@ def _check_adb_battery_trigger(ctx: SmokeContext) -> None:
 
     ctx.defer(lambda: adb.shell([tool, "battery", "reset"]))
 
-    def trigger() -> None:
+    def trigger_status() -> None:
         res = adb.shell([tool, "battery", "set", "status", target_code])
         ctx.assert_eq(res.exit_code, 0, f"adb {tool} battery set status")
 
-    ctx.assert_watch_triggered("/battery/status", trigger, target_str, timeout=5.0)
+    ctx.assert_watch_triggered("/battery/status", trigger_status, target_str, timeout=5.0)
+
+    current_plugged = ctx.read_node("/battery/plugged")
+    if current_plugged == "ac":
+        plug_args = [tool, "battery", "set", "-f", "usb", "1"] if tool == "cmd" else [tool, "battery", "set", "usb", "1"]
+        expected_plug = "usb"
+    else:
+        plug_args = [tool, "battery", "set", "-f", "ac", "1"] if tool == "cmd" else [tool, "battery", "set", "ac", "1"]
+        expected_plug = "ac"
+
+    def trigger_plugged() -> None:
+        res = adb.shell(plug_args)
+        ctx.assert_eq(res.exit_code, 0, f"adb {tool} battery set {expected_plug}")
+
+    ctx.assert_watch_triggered(
+        "/battery/plugged",
+        trigger_plugged,
+        lambda val: expected_plug in val.split(","),
+        timeout=5.0,
+    )
+
+    temp_args = [tool, "battery", "set", "-f", "temp", "365"] if tool == "cmd" else [tool, "battery", "set", "temp", "365"]
+    res = adb.shell(temp_args)
+    ctx.assert_eq(res.exit_code, 0, f"adb {tool} battery set temp 365")
+    ctx.assert_float(ctx.read_node("/battery/temperature"), min_val=36.0, max_val=37.0, context="/battery/temperature")
 
 
 def run(ctx: SmokeContext) -> None:

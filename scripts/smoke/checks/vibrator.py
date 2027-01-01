@@ -52,6 +52,14 @@ def run(ctx: SmokeContext) -> None:
         )
         ctx.assert_action_rejected("/vibrator/default/vibrate", "duration_ms=0")
 
+        adb = ctx.optional_adb()
+        if adb is not None:
+            dump = adb.shell(["dumpsys", "vibrator_manager"])
+            if dump.exit_code != 0:
+                dump = adb.shell(["dumpsys", "vibrator"])
+            if dump.exit_code == 0 and dump.stdout.strip():
+                ctx.assert_in("com.kyufie.phonefs", dump.stdout, "adb dumpsys vibrator")
+
     ctx.check("vibrator", "vibrate and cancel", exercise_vibrate)
 
 

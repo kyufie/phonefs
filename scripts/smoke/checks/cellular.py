@@ -56,6 +56,34 @@ def _check_slot(ctx: SmokeContext, slot: str, cellular_present: bool) -> None:
     ctx.assert_watch_bounded(f"{base}/data_state", duration=0.5)
 
 
+def _check_adb_cellular_trigger(ctx: SmokeContext) -> None:
+    ctx.require_writable("/net/cellular adb trigger")
+    adb = ctx.require_adb_triggers("cellular data trigger")
+    if ctx.read_node("/net/cellular/present") != "true" or ctx.read_node("/net/cellular/sim/present") != "true":
+        ctx.skip("/net/cellular sim not present on device")
+
+    orig_enabled = ctx.read_node("/net/cellular/sim/default/data_enabled")
+    orig_cmd = "enable" if orig_enabled == "true" else "disable"
+    target_enabled = "false" if orig_enabled == "true" else "true"
+    target_cmd = "disable" if orig_enabled == "true" else "enable"
+
+    probe = adb.shell(["cmd", "phone", "data", orig_cmd])
+    tool_prefix = ["cmd", "phone", "data"]
+    if probe.exit_code != 0:
+        tool_prefix = ["svc", "data"]
+        probe = adb.shell([*tool_prefix, orig_cmd])
+        if probe.exit_code != 0:
+            ctx.skip(f"adb cellular data command unavailable: {probe.stderr.strip() or probe.stdout.strip()}")
+
+    ctx.defer(lambda: adb.shell([*tool_prefix, orig_cmd]))
+
+    def trigger() -> None:
+        res = adb.shell([*tool_prefix, target_cmd])
+        ctx.assert_eq(res.exit_code, 0, f"adb {' '.join(tool_prefix)} {target_cmd}")
+
+    ctx.assert_watch_triggered("/net/cellular/sim/default/data_enabled", trigger, target_enabled, timeout=8.0)
+
+
 def run(ctx: SmokeContext) -> None:
     cellular_present = False
     slots: list[str] = []
@@ -78,6 +106,7 @@ def run(ctx: SmokeContext) -> None:
     ctx.check("cellular", "discover cellular tree and sim slots", discover)
     for slot in slots:
         ctx.check("cellular", f"sim/{slot}", lambda s=slot: _check_slot(ctx, s, cellular_present))
+    ctx.check("cellular", "adb cellular data watch trigger", lambda: _check_adb_cellular_trigger(ctx))
 
 
 SUITE = ProviderSuite(
