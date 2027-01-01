@@ -462,87 +462,6 @@ class LocationProvider(
             unit = null
         ) { it }
 
-        registerFixNode(
-            registry = registry,
-            path = "$basePath/latitude",
-            provider = provider,
-            doc = "Cached fix latitude ($NON_ATOMIC_NOTE)",
-            format = OPTIONAL_DOUBLE,
-            unit = VfsUnit.DEGREES
-        ) { it?.latitude }
-
-        registerFixNode(
-            registry = registry,
-            path = "$basePath/longitude",
-            provider = provider,
-            doc = "Cached fix longitude ($NON_ATOMIC_NOTE)",
-            format = OPTIONAL_DOUBLE,
-            unit = VfsUnit.DEGREES
-        ) { it?.longitude }
-
-        registerFixNode(
-            registry = registry,
-            path = "$basePath/altitude",
-            provider = provider,
-            doc = "Cached fix altitude above WGS84 ellipsoid ($NON_ATOMIC_NOTE)",
-            format = OPTIONAL_DOUBLE,
-            unit = VfsUnit.METERS
-        ) { it?.altitudeMeters }
-
-        registerFixNode(
-            registry = registry,
-            path = "$basePath/accuracy",
-            provider = provider,
-            doc = "Cached fix horizontal accuracy ($NON_ATOMIC_NOTE)",
-            format = OPTIONAL_FLOAT,
-            unit = VfsUnit.METERS
-        ) { it?.accuracyMeters }
-
-        registerFixNode(
-            registry = registry,
-            path = "$basePath/speed",
-            provider = provider,
-            doc = "Cached fix ground speed ($NON_ATOMIC_NOTE)",
-            format = OPTIONAL_FLOAT,
-            unit = VfsUnit.METERS_PER_SECOND
-        ) { it?.speedMetersPerSecond }
-
-        registerFixNode(
-            registry = registry,
-            path = "$basePath/bearing",
-            provider = provider,
-            doc = "Cached fix bearing east of true north ($NON_ATOMIC_NOTE)",
-            format = OPTIONAL_FLOAT,
-            unit = VfsUnit.DEGREES
-        ) { it?.bearingDegrees }
-
-        registerFixNode(
-            registry = registry,
-            path = "$basePath/provider",
-            provider = provider,
-            doc = "Provider of the cached fix ($NON_ATOMIC_NOTE)",
-            format = OPTIONAL_LINE,
-            unit = null
-        ) { it?.provider }
-
-        registerFixNode(
-            registry = registry,
-            path = "$basePath/timestamp",
-            provider = provider,
-            doc = "UTC epoch timestamp of the cached fix ($NON_ATOMIC_NOTE)",
-            format = OPTIONAL_LONG,
-            unit = VfsUnit.MILLISECONDS
-        ) { it?.timestampMs }
-
-        registerFixNode(
-            registry = registry,
-            path = "$basePath/mock",
-            provider = provider,
-            doc = "Whether cached fix is from a mock provider ($NON_ATOMIC_NOTE)",
-            format = OPTIONAL_BOOL,
-            unit = null
-        ) { it?.mock }
-
         registry.registerFile("$basePath/locate", LocateActionNode(provider))
     }
 
@@ -622,16 +541,11 @@ class LocationProvider(
     }
 
     private companion object {
-        const val NON_ATOMIC_NOTE = "non-atomic"
-
         val STANDARD_PROVIDERS = listOf("fused", "gps", "network", "passive")
         val LOCATION_PERMS = setOf(VfsPermissions.ACCESS_FINE_LOCATION)
 
         val OPTIONAL_DOUBLE = OutputFormats.Optional(OutputFormats.DoubleDecimal, absentToken = "none")
         val OPTIONAL_FLOAT = OutputFormats.Optional(OutputFormats.FloatDecimal, absentToken = "none")
-        val OPTIONAL_LONG = OutputFormats.Optional(OutputFormats.LongInteger, absentToken = "none")
-        val OPTIONAL_BOOL = OutputFormats.Optional(OutputFormats.Bool, absentToken = "none")
-        val OPTIONAL_LINE = OutputFormats.Optional(OutputFormats.Line(), absentToken = "none")
 
         val FIX_ROW_FORMAT: TextOutputFormat<LocationSnapshot> = OutputFormats.Row(
             listOf(

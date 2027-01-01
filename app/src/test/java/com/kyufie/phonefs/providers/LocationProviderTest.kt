@@ -139,13 +139,7 @@ class LocationProviderTest {
         val source = FakeLocationSource()
         val vfs = VirtualFileSystem(listOf(LocationProvider(source)))
 
-        val nodes = listOf(
-            "fix", "latitude", "longitude", "altitude", "accuracy",
-            "speed", "bearing", "provider", "timestamp", "mock"
-        )
-        for (node in nodes) {
-            assertEquals(VfsOutput.Text("none\n"), vfs.read("/location/default/$node"))
-        }
+        assertEquals(VfsOutput.Text("none\n"), vfs.read("/location/default/fix"))
         assertEquals(0, source.activeWatchCounts["fused"]?.get() ?: 0)
 
         source.fixes["fused"] = LocationSnapshot(
@@ -159,15 +153,10 @@ class LocationProviderTest {
             timestampMs = 999L,
             mock = false
         )
-        assertEquals(VfsOutput.Text("1.25\n"), vfs.read("/location/default/latitude"))
-        assertEquals(VfsOutput.Text("-2.5\n"), vfs.read("/location/default/longitude"))
-        assertEquals(VfsOutput.Text("100.0\n"), vfs.read("/location/default/altitude"))
-        assertEquals(VfsOutput.Text("3.5\n"), vfs.read("/location/default/accuracy"))
-        assertEquals(VfsOutput.Text("0.0\n"), vfs.read("/location/default/speed"))
-        assertEquals(VfsOutput.Text("180.0\n"), vfs.read("/location/default/bearing"))
-        assertEquals(VfsOutput.Text("fused\n"), vfs.read("/location/default/provider"))
-        assertEquals(VfsOutput.Text("999\n"), vfs.read("/location/default/timestamp"))
-        assertEquals(VfsOutput.Text("false\n"), vfs.read("/location/default/mock"))
+        assertEquals(
+            VfsOutput.Text("1.25\t-2.5\t100.0\t3.5\t0.0\t180.0\tfused\t999\tfalse\n"),
+            vfs.read("/location/default/fix")
+        )
     }
 
     @Test
@@ -190,7 +179,7 @@ class LocationProviderTest {
         assertThrows(VfsException.UnsupportedNodeException::class.java) { vfs.read("/location/enabled") }
         assertThrows(VfsException.UnsupportedNodeException::class.java) { vfs.read("/location/default/enabled") }
         assertThrows(VfsException.UnsupportedNodeException::class.java) { vfs.read("/location/default/fix") }
-        assertThrows(VfsException.UnsupportedNodeException::class.java) { vfs.watch("/location/gps/latitude", onValue = {}) {} }
+        assertThrows(VfsException.UnsupportedNodeException::class.java) { vfs.watch("/location/gps/fix", onValue = {}) {} }
         assertThrows(VfsException.UnsupportedNodeException::class.java) { vfs.action("/location/default/locate") }
     }
 
@@ -208,7 +197,6 @@ class LocationProviderTest {
         assertEquals(VfsOutput.Text("true\n"), vfs.read("/location/default/enabled"))
 
         assertThrows(VfsException.PermissionDeniedException::class.java) { vfs.read("/location/default/fix") }
-        assertThrows(VfsException.PermissionDeniedException::class.java) { vfs.read("/location/gps/latitude") }
         assertThrows(VfsException.PermissionDeniedException::class.java) { vfs.watch("/location/default/fix", onValue = {}) {} }
         assertThrows(VfsException.PermissionDeniedException::class.java) { vfs.action("/location/default/locate") }
     }
@@ -284,7 +272,7 @@ class LocationProviderTest {
             defaultOut.text
         )
         assertEquals(VfsOutput.Text(defaultOut.text), vfs.read("/location/default/fix"))
-        assertEquals(VfsOutput.Text("37.4219983\n"), vfs.read("/location/fused/latitude"))
+        assertEquals(VfsOutput.Text(defaultOut.text), vfs.read("/location/fused/fix"))
 
         vfs.action("/location/gps/locate", rawArgs = listOf("timeout_ms=2500"))
         assertEquals("gps" to 2500, source.lastLocateCall)
@@ -320,11 +308,7 @@ class LocationProviderTest {
 
         val defaultReadme = (vfs.read("/location/default/README") as VfsOutput.Text).text
         assertTrue(defaultReadme.contains("Atomic snapshot of the latest cached fix"))
-        assertTrue(defaultReadme.contains("Cached fix latitude (non-atomic)"))
         assertTrue(defaultReadme.contains("[1] access_fine_location"))
-        assertTrue(defaultReadme.contains("[deg]"))
-        assertTrue(defaultReadme.contains("[m]"))
-        assertTrue(defaultReadme.contains("[m/s]"))
         assertTrue(defaultReadme.contains("[ms]"))
         assertTrue(defaultReadme.contains("timeout_ms  int(100..60000) [ms]  default=15000"))
     }

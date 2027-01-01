@@ -5,17 +5,6 @@ from __future__ import annotations
 from smoke.core import ProviderSuite, SmokeContext
 
 STANDARD_PROVIDERS = ("fused", "gps", "network", "passive")
-FIX_FIELDS = (
-    "latitude",
-    "longitude",
-    "altitude",
-    "accuracy",
-    "speed",
-    "bearing",
-    "provider",
-    "timestamp",
-    "mock",
-)
 
 
 def _validate_fix_row(ctx: SmokeContext, raw_fix: str, context: str) -> None:
@@ -48,7 +37,6 @@ def _check_provider_dir(ctx: SmokeContext, provider_name: str, expected_present:
     if not expected_present:
         ctx.assert_node_unsupported(f"{base}/enabled")
         ctx.assert_node_unsupported(f"{base}/fix")
-        ctx.assert_node_unsupported(f"{base}/latitude")
         ctx.assert_action_rejected(f"{base}/locate")
         return
 
@@ -57,27 +45,6 @@ def _check_provider_dir(ctx: SmokeContext, provider_name: str, expected_present:
 
     fix_raw = ctx.read_node(f"{base}/fix")
     _validate_fix_row(ctx, fix_raw, f"{base}/fix")
-
-    for field in FIX_FIELDS:
-        val = ctx.read_node(f"{base}/{field}")
-        if val == "none":
-            continue
-        if field in ("latitude",):
-            ctx.assert_float(val, min_val=-90.0, max_val=90.0, context=f"{base}/{field}")
-        elif field == "longitude":
-            ctx.assert_float(val, min_val=-180.0, max_val=180.0, context=f"{base}/{field}")
-        elif field == "altitude":
-            ctx.assert_float(val, context=f"{base}/{field}")
-        elif field in ("accuracy", "speed"):
-            ctx.assert_float(val, min_val=0.0, context=f"{base}/{field}")
-        elif field == "bearing":
-            ctx.assert_float(val, min_val=0.0, max_val=360.0, context=f"{base}/{field}")
-        elif field == "provider":
-            ctx.assert_true(bool(val), f"{base}/provider must be non-empty")
-        elif field == "timestamp":
-            ctx.assert_int(val, min_val=0, context=f"{base}/timestamp")
-        elif field == "mock":
-            ctx.assert_bool(val, context=f"{base}/mock")
 
     ctx.assert_write_unsupported(f"{base}/fix", "0")
     ctx.assert_action_rejected(f"{base}/locate", "timeout_ms=10")
