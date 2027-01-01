@@ -404,7 +404,7 @@ class NotificationProviderTest {
         assertTrue(readme.contains("events"))
         assertTrue(readme.contains("dismiss"))
         assertTrue(readme.contains("post"))
-        assertTrue(readme.contains("Formats:"))
+        assertTrue(readme.contains("Output Formats:"))
         assertTrue(readme.contains("notification_listener"))
         assertTrue(readme.contains("post_notifications"))
     }

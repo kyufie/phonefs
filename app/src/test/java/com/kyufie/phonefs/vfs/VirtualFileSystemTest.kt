@@ -304,7 +304,7 @@ class VirtualFileSystemTest {
             VfsOutput.Text(
                 "Capabilities: r = read, w = write, o = watch, x = action\n\n" +
                     "current_now  rwo-  Instantaneous battery current\n\n" +
-                    "Formats:\n" +
+                    "Output Formats:\n" +
                     "current_now  line\n"
             ),
             readme
@@ -597,7 +597,7 @@ class VirtualFileSystemTest {
             |Permissions:
             |[1] write_settings: Modify system settings
             |
-            |Formats:
+            |Output Formats:
             |brightness  int (write: int(0..255))
             |width       line
             |
@@ -615,7 +615,7 @@ class VirtualFileSystemTest {
             |[1] access_fine_location: Access precise location
             |[2] write_settings: Modify system settings
             |
-            |Formats:
+            |Output Formats:
             |config  line
             |ssid    line
             |
@@ -697,7 +697,7 @@ class VirtualFileSystemTest {
             |Permissions:
             |[1] camera: Capture photos
             |
-            |Formats:
+            |Output Formats:
             |capture  binary
             |
             |Actions:
@@ -807,7 +807,7 @@ class VirtualFileSystemTest {
             |timeout                rw--  Maximum vibration timeout
             |vibrate                ---x  Trigger a one-shot vibration
             |
-            |Formats:
+            |Output Formats:
             |has_amplitude_control  bool
             |timeout                int [ms] (write: int(>=1))
             |vibrate                ok

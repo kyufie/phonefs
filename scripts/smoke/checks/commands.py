@@ -106,7 +106,7 @@ def _check_readmes_recursive(ctx: SmokeContext) -> None:
             if line == "Permissions:":
                 section = "permissions"
                 continue
-            if line == "Formats:":
+            if line == "Output Formats:":
                 section = "formats"
                 continue
             if line == "Actions:":

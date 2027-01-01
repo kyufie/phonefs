@@ -165,7 +165,7 @@ class ScreenProviderTest {
         assertTrue(readme.lines().any { it.startsWith("brightness ") && it.contains(" rwo- ") })
         assertTrue(readme.lines().any { it.startsWith("refresh_rate ") && it.contains(" r-o- ") })
         assertTrue(readme.lines().any { it.startsWith("density ") && it.contains(" r--- ") })
-        assertTrue(readme.contains("Formats:"))
+        assertTrue(readme.contains("Output Formats:"))
         assertTrue(readme.lines().any { it.startsWith("brightness ") && it.contains("int (write: int(0..255))") })
         assertTrue(readme.lines().any { it.startsWith("refresh_rate ") && it.contains("float [Hz]") })
         assertTrue(readme.lines().any { it.startsWith("density ") && it.contains("int [dpi]") })

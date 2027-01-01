@@ -75,7 +75,7 @@ internal object VfsReadmeRenderer {
             }
             if (formatRows.isNotEmpty()) {
                 add("")
-                add("Formats:")
+                add("Output Formats:")
                 val maxNameLen = formatRows.maxOf { it.name.length }
                 for (row in formatRows) {
                     val namePad = " ".repeat(maxNameLen - row.name.length + 2)
