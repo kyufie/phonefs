@@ -6,11 +6,14 @@
         android:name="android.hardware.camera"
         android:required="false" />
 
-    <!-- Lets /app and /intent see apps that have a launcher entry (Android 11+). -->
+    <!-- Lets /app and /intent see launchable apps, and /tts see speech engines (Android 11+). -->
     <queries>
         <intent>
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.TTS_SERVICE" />
         </intent>
     </queries>
 

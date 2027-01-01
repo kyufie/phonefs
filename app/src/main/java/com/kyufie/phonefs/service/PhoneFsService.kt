@@ -51,6 +51,7 @@ import com.kyufie.phonefs.providers.SensorDriver
 import com.kyufie.phonefs.providers.SystemProvider
 import com.kyufie.phonefs.providers.TileHub
 import com.kyufie.phonefs.providers.TileProvider
+import com.kyufie.phonefs.providers.TtsProvider
 import com.kyufie.phonefs.providers.VibratorProvider
 import com.kyufie.phonefs.providers.WifiProvider
 import com.kyufie.phonefs.ssh.AuthorizedKeyStore
@@ -151,7 +152,8 @@ class PhoneFsService : Service() {
                     cameraSupported = KeyCharacterMap.deviceHasKey(KeyEvent.KEYCODE_CAMERA)
                 ),
                 IntentProvider(applicationContext),
-                AppProvider(AndroidAppSource(applicationContext))
+                AppProvider(AndroidAppSource(applicationContext)),
+                TtsProvider(applicationContext)
             ),
             permissionChecker = AppPermissionRegistry.checker(applicationContext)
         ).also { vfs = it }
