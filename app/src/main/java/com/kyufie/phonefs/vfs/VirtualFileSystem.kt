@@ -191,14 +191,19 @@ class VirtualFileSystem private constructor(
         node.writeValue(value)
     }
 
-    fun action(rawPath: String, cwd: String = "/", rawArgs: List<String> = emptyList()): ActionOutput {
+    fun action(
+        rawPath: String,
+        cwd: String = "/",
+        rawArgs: List<String> = emptyList(),
+        registerCancel: (() -> Unit) -> Unit = {}
+    ): ActionOutput {
         val (resolvedPath, node) = resolveSupportedFile(rawPath, cwd)
         if (VfsOperation.ACTION !in withPath(resolvedPath) { node.capabilities } || node !is ActionFileNode) {
             throw VfsException.UnsupportedActionException().atPath(resolvedPath)
         }
         checkPermissions(node, resolvedPath, VfsOperation.ACTION)
         val parsedArgs = withPath(resolvedPath) { ActionArgParser.parse(node.actionArgs, rawArgs) }
-        return withPath(resolvedPath) { node.action(parsedArgs) }
+        return withPath(resolvedPath) { node.action(parsedArgs, registerCancel) }
     }
 
     fun watch(

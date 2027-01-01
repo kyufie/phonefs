@@ -122,6 +122,8 @@ interface ActionFileNode : FileNode {
         get() = emptyList()
 
     fun action(args: ActionArgs): ActionOutput
+
+    fun action(args: ActionArgs, registerCancel: (() -> Unit) -> Unit): ActionOutput = action(args)
 }
 
 /**

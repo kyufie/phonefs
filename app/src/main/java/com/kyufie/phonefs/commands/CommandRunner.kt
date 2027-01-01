@@ -115,7 +115,7 @@ class CommandRunner(private val vfs: VirtualFileSystem) {
                 "ls" -> handlers.handleLs(args, cwd, stdout, stderr, useColor = supportsColor)
                 "cat" -> handlers.handleCat(args, cwd, stdout, rawStdout, stderr)
                 "write" -> handlers.handleWrite(args, cwd, stderr)
-                "action" -> handlers.handleAction(args, cwd, stdout, rawStdout, stderr)
+                "action" -> handlers.handleAction(args, cwd, stdout, rawStdout, stderr, registerCancel)
                 "echo" -> handlers.handleEcho(args, cwd, stdout)
                 "help" -> handlers.handleHelp(isShell, stdout)
                 "watch" -> handlers.handleWatch(args, cwd, stdout, stderr, registerCancel)

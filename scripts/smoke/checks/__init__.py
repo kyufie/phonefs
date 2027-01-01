@@ -6,6 +6,7 @@ from smoke.core import ProviderSuite
 from smoke.checks import (
     audio,
     battery,
+    biometric,
     bluetooth,
     button,
     cellular,
@@ -38,6 +39,7 @@ ALL_SUITES: list[ProviderSuite] = [
     tile.SUITE,
     vibrator.SUITE,
     clipboard.SUITE,
+    biometric.SUITE,
     intent.SUITE,
     button.SUITE,
     media.SUITE,

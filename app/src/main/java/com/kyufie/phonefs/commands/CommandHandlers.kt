@@ -10,6 +10,7 @@ import com.kyufie.phonefs.vfs.VirtualFileSystem
 import com.kyufie.phonefs.vfs.WatchStopReason
 import java.io.OutputStream
 import java.io.PrintWriter
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.roundToLong
 
 internal class CommandHandlers(private val vfs: VirtualFileSystem) {
@@ -157,14 +158,29 @@ internal class CommandHandlers(private val vfs: VirtualFileSystem) {
         cwd: String,
         stdout: PrintWriter,
         rawStdout: OutputStream?,
-        stderr: PrintWriter
+        stderr: PrintWriter,
+        registerCancel: (() -> Unit) -> Unit = {}
     ): CommandResult {
         if (args.isEmpty()) {
             stderr.println("Usage: action <path> [args...]")
             return CommandResult(2)
         }
         val target = glob.expandSingle(args[0], cwd)
-        val output = vfs.action(target, cwd, args.drop(1).map { it.text })
+        val cancelled = AtomicBoolean(false)
+        val output = vfs.action(
+            target,
+            cwd,
+            args.drop(1).map { it.text },
+            registerCancel = { hook ->
+                registerCancel {
+                    cancelled.set(true)
+                    hook()
+                }
+            }
+        )
+        if (cancelled.get()) {
+            return CommandResult(130)
+        }
         when (output) {
             ActionOutput.Ok -> stdout.print(OutputFormats.Ok.format(Unit))
             is ActionOutput.Text -> stdout.print(output.text)

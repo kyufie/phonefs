@@ -198,6 +198,12 @@ phonefs prioritizes plain-text input and output, whereas Termux:API is mostly JS
 
 phonefs has an always-open communication channel, so in a local context it's a lot faster to invoke than Termux:API. If you're wondering about the memory footprint, the service is sitting at around ~16.2 MB PSS at idle.
 
+## Additional Permissions
+
+Some Android skins add their own permission on top of **Display over other apps**. If it's denied, the system may block certain functionalities (e.g. biometric dialog, app launch) while the app isn't visible.
+
+For example, on Xiaomi HyperOS, non-standard **Open new windows while running in the background** permission exists in the app permission settings. Other ROMs may use different name so please check yours if you encountered a problem.
+
 ## About Exposing Your Server
 
 By default, **phonefs** binds to `127.0.0.1:2222`, meaning it is only reachable from the device itself or via a local tunnel such as `adb forward`.
